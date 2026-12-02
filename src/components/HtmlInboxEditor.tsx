@@ -102,6 +102,7 @@ export function HtmlInboxEditor({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const blobUrlCacheRef = useRef<Map<string, string>>(new Map());
   const isInternalChangeRef = useRef(false);
+  const dragCounterRef = useRef(0);
 
   const [showSource, setShowSource] = useState(false);
   const [uploadingLabel, setUploadingLabel] = useState<string | null>(null);
@@ -185,11 +186,17 @@ export function HtmlInboxEditor({
   };
 
   const uploadAndInsertFiles = async (fileList: FileList | File[]) => {
-    const items = Array.from(fileList);
+    const items = Array.from(fileList).filter((f) => f.size > 0 || f.type !== '');
     if (items.length === 0) return;
 
-    for (const item of items) {
-      setUploadingLabel(`正在上傳「${item.name}」至 Google 雲端硬碟...`);
+    const visualSnippets: string[] = [];
+    const sourceSnippets: string[] = [];
+
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      setUploadingLabel(
+        `正在上傳 (${i + 1}/${items.length})：「${item.name}」至雲端硬碟...`
+      );
       try {
         const uploaded = await uploadAttachmentFile(
           token,
@@ -203,18 +210,15 @@ export function HtmlInboxEditor({
         if (uploaded.mimeType.startsWith('image/')) {
           const localBlobUrl = URL.createObjectURL(item);
           blobUrlCacheRef.current.set(uploaded.id, localBlobUrl);
-          const snippet =
+          visualSnippets.push(
             `<figure data-drive-file-id="${uploaded.id}">` +
-            `<img src="${localBlobUrl}" data-drive-file-id="${uploaded.id}" alt="${safeName}" />` +
-            `<figcaption>${safeName}（${sizeLabel}）· <a href="${safeLink}" target="_blank" rel="noreferrer">雲端原檔</a></figcaption>` +
-            `</figure><p><br></p>`;
-          if (showSource) {
-            onChangeHtml(
-              `${html}\n<figure data-drive-file-id="${uploaded.id}"><img src="https://drive.google.com/uc?export=view&id=${uploaded.id}" data-drive-file-id="${uploaded.id}" alt="${safeName}" /><figcaption>${safeName}（${sizeLabel}）</figcaption></figure>`
-            );
-          } else {
-            insertHtmlAtCursor(snippet);
-          }
+              `<img src="${localBlobUrl}" data-drive-file-id="${uploaded.id}" alt="${safeName}" />` +
+              `<figcaption>${safeName}（${sizeLabel}）· <a href="${safeLink}" target="_blank" rel="noreferrer">雲端原檔</a></figcaption>` +
+              `</figure>`
+          );
+          sourceSnippets.push(
+            `<figure data-drive-file-id="${uploaded.id}"><img src="https://drive.google.com/uc?export=view&id=${uploaded.id}" data-drive-file-id="${uploaded.id}" alt="${safeName}" /><figcaption>${safeName}（${sizeLabel}）· <a href="${safeLink}" target="_blank" rel="noreferrer">雲端原檔</a></figcaption></figure>`
+          );
         } else if (uploaded.mimeType.startsWith('video/')) {
           const previewUrl = `https://drive.google.com/file/d/${uploaded.id}/preview`;
           const snippet =
@@ -223,28 +227,47 @@ export function HtmlInboxEditor({
             `<div class="drive-video-meta">` +
             `<span>🎬 ${safeName}（${sizeLabel}）</span>` +
             `<a href="${safeLink}" target="_blank" rel="noreferrer">在雲端硬碟開啟影片</a>` +
-            `</div></div><p><br></p>`;
-          if (showSource) {
-            onChangeHtml(`${html}\n${snippet}`);
-          } else {
-            insertHtmlAtCursor(snippet);
-          }
+            `</div></div>`;
+          visualSnippets.push(snippet);
+          sourceSnippets.push(snippet);
         } else {
           const snippet =
             `<p><a class="drive-attachment-card" data-drive-attachment-id="${uploaded.id}" href="${safeLink}" target="_blank" rel="noreferrer" contenteditable="false">` +
             `📎 <span>${safeName}</span> <span style="color:#78716c;font-size:0.75rem;">（${sizeLabel}）</span>` +
-            `</a></p><p><br></p>`;
-          if (showSource) {
-            onChangeHtml(`${html}\n${snippet}`);
-          } else {
-            insertHtmlAtCursor(snippet);
-          }
+            `</a></p>`;
+          visualSnippets.push(snippet);
+          sourceSnippets.push(snippet);
         }
       } catch (err) {
         onError(err);
       }
     }
+
+    if (visualSnippets.length > 0) {
+      if (showSource) {
+        onChangeHtml(`${html}\n${sourceSnippets.join('\n')}\n<p><br></p>`);
+      } else {
+        insertHtmlAtCursor(`${visualSnippets.join('')}<p><br></p>`);
+      }
+    }
+
     setUploadingLabel(null);
+  };
+
+  const extractDroppedFiles = (dataTransfer: DataTransfer): File[] => {
+    const collected: File[] = [];
+    if (dataTransfer.items && dataTransfer.items.length > 0) {
+      for (const item of Array.from(dataTransfer.items)) {
+        if (item.kind === 'file') {
+          const f = item.getAsFile();
+          if (f) collected.push(f);
+        }
+      }
+    }
+    if (collected.length === 0 && dataTransfer.files.length > 0) {
+      collected.push(...Array.from(dataTransfer.files));
+    }
+    return collected;
   };
 
   const handlePaste = async (e: React.ClipboardEvent<HTMLDivElement>) => {
@@ -255,10 +278,36 @@ export function HtmlInboxEditor({
     }
   };
 
+  const handleDragEnter = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dragCounterRef.current += 1;
+    if (e.dataTransfer.types.includes('Files')) {
+      setIsDragging(true);
+    }
+  };
+
+  const handleDragOver = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = 'copy';
+  };
+
+  const handleDragLeave = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dragCounterRef.current = Math.max(0, dragCounterRef.current - 1);
+    if (dragCounterRef.current === 0) {
+      setIsDragging(false);
+    }
+  };
+
   const handleDrop = async (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();
+    e.stopPropagation();
+    dragCounterRef.current = 0;
     setIsDragging(false);
-    const droppedFiles = Array.from(e.dataTransfer.files);
+    const droppedFiles = extractDroppedFiles(e.dataTransfer);
     if (droppedFiles.length > 0) {
       await uploadAndInsertFiles(droppedFiles);
     }
@@ -551,17 +600,15 @@ export function HtmlInboxEditor({
         className={`flex-1 min-h-0 overflow-y-auto relative ${
           isDragging ? 'ring-2 ring-inset ring-amber-500 bg-amber-50/30' : ''
         }`}
-        onDragOver={(e) => {
-          e.preventDefault();
-          setIsDragging(true);
-        }}
-        onDragLeave={() => setIsDragging(false)}
+        onDragEnter={handleDragEnter}
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
         onDrop={(e) => void handleDrop(e)}
       >
         {isDragging && (
-          <div className="absolute inset-0 z-10 flex items-center justify-center bg-amber-50/80 pointer-events-none">
-            <div className="px-5 py-3 rounded-xl bg-white border-2 border-dashed border-amber-500 text-sm font-medium text-amber-900 shadow-sm">
-              放開滑鼠即可上傳圖片、影片或檔案至 Google 雲端硬碟
+          <div className="absolute inset-0 z-10 flex items-center justify-center bg-amber-50/85 pointer-events-none">
+            <div className="px-6 py-4 rounded-xl bg-white border-2 border-dashed border-amber-500 text-sm font-medium text-amber-900 shadow-sm text-center">
+              放開滑鼠即可一次上傳多個圖片、影片或附加檔案至 Google 雲端硬碟
             </div>
           </div>
         )}

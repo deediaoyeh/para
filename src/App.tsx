@@ -230,30 +230,9 @@ export function App() {
       bucket === 'projects' ? { status: 'active' } : {};
 
     try {
-      if (bucket === 'inbox') {
-        const initialHtml = `<h1>${title}</h1><p><br></p>`;
-        const content = serializeHtmlWithMeta(initialMeta, initialHtml);
-        const created = await driveApi.createHtmlFile(
-          token,
-          folderMap.folders[bucket],
-          title,
-          content
-        );
-        const newFile: ParaDriveFile = { ...created, bucket };
-        setFiles((prev) => [newFile, ...prev]);
-        setActiveBucket(bucket);
-        setActiveFile(newFile);
-        setNoteMeta(initialMeta);
-        setNoteBody(initialHtml);
-        setIsDirty(false);
-        return;
-      }
-
-      const content = serializeMarkdownWithFrontmatter(
-        initialMeta,
-        `# ${title}\n\n`
-      );
-      const created = await driveApi.createMarkdownFile(
+      const initialHtml = `<h1>${title}</h1><p><br></p>`;
+      const content = serializeHtmlWithMeta(initialMeta, initialHtml);
+      const created = await driveApi.createHtmlFile(
         token,
         folderMap.folders[bucket],
         title,
@@ -264,7 +243,7 @@ export function App() {
       setActiveBucket(bucket);
       setActiveFile(newFile);
       setNoteMeta(initialMeta);
-      setNoteBody(`# ${title}\n\n`);
+      setNoteBody(initialHtml);
       setIsDirty(false);
     } catch (err) {
       handleApiError(err);
