@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Archive,
   BookOpen,
+  Cloud,
+  CloudOff,
   Compass,
   FolderKanban,
   Inbox,
@@ -66,6 +68,32 @@ export function App() {
   const [showRightPanel, setShowRightPanel] = useState(true);
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
 
+  const [autoSyncEnabled, setAutoSyncEnabled] = useState<boolean>(() => {
+    const saved = localStorage.getItem('para_auto_sync_enabled');
+    return saved === null ? true : saved === 'true';
+  });
+  const [lastSyncedAt, setLastSyncedAt] = useState<Date | null>(null);
+  const [syncTick, setSyncTick] = useState(0);
+  const activeFileRef = useRef<ParaDriveFile | null>(null);
+  const isDirtyRef = useRef(false);
+  const isSavingRef = useRef(false);
+
+  useEffect(() => {
+    activeFileRef.current = activeFile;
+  }, [activeFile]);
+
+  useEffect(() => {
+    isDirtyRef.current = isDirty;
+  }, [isDirty]);
+
+  useEffect(() => {
+    isSavingRef.current = isSaving;
+  }, [isSaving]);
+
+  useEffect(() => {
+    localStorage.setItem('para_auto_sync_enabled', String(autoSyncEnabled));
+  }, [autoSyncEnabled]);
+
   const handleApiError = useCallback((err: unknown) => {
     if (err instanceof AuthExpiredError) {
       setToken(null);
@@ -77,9 +105,11 @@ export function App() {
   }, []);
 
   const loadWorkspace = useCallback(
-    async (accessToken: string) => {
-      setIsSyncingDrive(true);
-      setStatusBanner(null);
+    async (accessToken: string, options?: { silent?: boolean; refreshTasks?: boolean }) => {
+      if (!options?.silent) {
+        setIsSyncingDrive(true);
+        setStatusBanner(null);
+      }
       try {
         const map = await driveApi.ensureParaFolders(accessToken);
         setFolderMap(map);
@@ -88,11 +118,43 @@ export function App() {
             driveApi.listBucketFiles(accessToken, map.folders[b.key], b.key)
           )
         );
-        setFiles(results.flat());
+        const allFiles = results.flat();
+        setFiles(allFiles);
+        setLastSyncedAt(new Date());
+
+        // 若目前正在檢視的筆記未處於未儲存編輯狀態，且雲端版本已更新（例如另一端剛修改），自動拉取最新內容
+        const current = activeFileRef.current;
+        if (current && !isDirtyRef.current && !isSavingRef.current) {
+          const latest = allFiles.find((f) => f.id === current.id);
+          if (
+            latest &&
+            latest.modifiedTime &&
+            latest.modifiedTime !== current.modifiedTime &&
+            (latest.isHtml || latest.isMarkdown)
+          ) {
+            const raw = await driveApi.readMarkdownFile(accessToken, latest.id);
+            if (latest.isHtml) {
+              const { meta, html } = parseHtmlWithMeta(raw);
+              setNoteMeta(meta);
+              setNoteBody(html);
+            } else {
+              const { meta, body } = parseMarkdownWithFrontmatter(raw);
+              setNoteMeta(meta);
+              setNoteBody(body);
+            }
+            setActiveFile(latest);
+          }
+        }
+
+        if (options?.refreshTasks) {
+          setSyncTick((prev) => prev + 1);
+        }
       } catch (err) {
         handleApiError(err);
       } finally {
-        setIsSyncingDrive(false);
+        if (!options?.silent) {
+          setIsSyncingDrive(false);
+        }
       }
     },
     [handleApiError]
@@ -184,6 +246,7 @@ export function App() {
         localStorage.removeItem(`para_draft_${activeFile.id}`);
         setIsDirty(false);
         setStatusBanner(null);
+        setLastSyncedAt(new Date());
       } catch (err) {
         handleApiError(err);
       } finally {
@@ -192,6 +255,52 @@ export function App() {
     },
     [token, activeFile, noteMeta, noteBody, handleApiError]
   );
+
+  // 手動立即同步：先上傳未儲存變更，再從雲端拉取最新筆記清單、目前筆記最新版本與 Tasks/Calendar
+  const handleManualSync = useCallback(async () => {
+    if (!token || isSyncingDrive) return;
+    setIsSyncingDrive(true);
+    try {
+      if (isDirtyRef.current && activeFileRef.current) {
+        await saveCurrentNote();
+      }
+      await loadWorkspace(token, { silent: false, refreshTasks: true });
+    } finally {
+      setIsSyncingDrive(false);
+    }
+  }, [token, isSyncingDrive, saveCurrentNote, loadWorkspace]);
+
+  // 自動儲存（停止輸入 2 秒後自動同步上 Google 雲端硬碟）
+  useEffect(() => {
+    if (!token || !autoSyncEnabled || !isDirty || isSaving || !activeFile) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void saveCurrentNote();
+    }, 2000);
+    return () => window.clearTimeout(timer);
+  }, [token, autoSyncEnabled, isDirty, isSaving, activeFile, noteMeta, noteBody, saveCurrentNote]);
+
+  // 自動拉取同步：視窗切回焦點時 + 每 30 秒定期背景同步（讓 localhost 與線上雲端平台即時保持一致）
+  useEffect(() => {
+    if (!token || !autoSyncEnabled) return;
+
+    const triggerPull = () => {
+      if (document.visibilityState === 'visible') {
+        void loadWorkspace(token, { silent: true, refreshTasks: true });
+      }
+    };
+
+    const intervalId = window.setInterval(triggerPull, 30_000);
+    window.addEventListener('focus', triggerPull);
+    document.addEventListener('visibilitychange', triggerPull);
+
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', triggerPull);
+      document.removeEventListener('visibilitychange', triggerPull);
+    };
+  }, [token, autoSyncEnabled, loadWorkspace]);
 
   // Persist local draft when dirty
   useEffect(() => {
@@ -343,20 +452,51 @@ export function App() {
       <div className="flex-1 flex min-h-0">
         {/* Left Navigation Sidebar */}
         <nav className="w-56 bg-stone-100/80 border-r border-stone-200 flex flex-col shrink-0">
-          <div className="p-3.5 border-b border-stone-200/80 flex items-center justify-between">
-            <span className="font-bold text-sm text-stone-900 tracking-tight">
-              PARA 工作空間
-            </span>
-            <button
-              onClick={() => void loadWorkspace(token)}
-              disabled={isSyncingDrive}
-              className="p-1 text-stone-500 hover:text-stone-800 rounded cursor-pointer"
-              title="重新同步雲端硬碟"
-            >
-              <RefreshCw
-                className={`w-3.5 h-3.5 ${isSyncingDrive ? 'animate-spin' : ''}`}
-              />
-            </button>
+          <div className="p-3.5 border-b border-stone-200/80 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="font-bold text-sm text-stone-900 tracking-tight">
+                PARA 工作空間
+              </span>
+              <button
+                onClick={() => void handleManualSync()}
+                disabled={isSyncingDrive || isSaving}
+                className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium bg-white border border-stone-200 hover:border-amber-500 text-stone-700 rounded-md disabled:opacity-50 cursor-pointer"
+                title="立即與 Google 雲端雙向同步（上傳變更並拉取最新版本）"
+              >
+                <RefreshCw
+                  className={`w-3 h-3 ${isSyncingDrive ? 'animate-spin text-amber-700' : ''}`}
+                />
+                {isSyncingDrive ? '同步中' : '手動同步'}
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between text-[11px] text-stone-500">
+              <button
+                type="button"
+                onClick={() => setAutoSyncEnabled((prev) => !prev)}
+                className={`inline-flex items-center gap-1 hover:text-stone-800 cursor-pointer ${
+                  autoSyncEnabled ? 'text-emerald-700 font-medium' : 'text-stone-400'
+                }`}
+                title="切換自動同步（停止輸入 2 秒自動上傳，切回視窗或每 30 秒自動拉取）"
+              >
+                {autoSyncEnabled ? (
+                  <Cloud className="w-3.5 h-3.5" />
+                ) : (
+                  <CloudOff className="w-3.5 h-3.5" />
+                )}
+                {autoSyncEnabled ? '自動同步：開' : '自動同步：關'}
+              </button>
+              <span className="text-[10px] text-stone-400">
+                {lastSyncedAt
+                  ? lastSyncedAt.toLocaleTimeString('zh-TW', {
+                      hour12: false,
+                      hour: '2-digit',
+                      minute: '2-digit',
+                      second: '2-digit',
+                    })
+                  : '尚未同步'}
+              </span>
+            </div>
           </div>
 
           <div className="p-2.5">
@@ -539,6 +679,7 @@ export function App() {
         {showRightPanel && (
           <TasksCalendarPanel
             token={token}
+            syncTick={syncTick}
             activeFile={activeFile}
             meta={noteMeta}
             onUpdateMeta={handleUpdateMetaAndSave}

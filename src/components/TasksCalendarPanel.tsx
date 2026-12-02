@@ -21,6 +21,7 @@ import * as calendarApi from '../services/googleCalendar';
 
 interface TasksCalendarPanelProps {
   token: string;
+  syncTick: number;
   activeFile: ParaDriveFile | null;
   meta: ParaNoteMeta;
   onUpdateMeta: (patch: Partial<ParaNoteMeta>) => Promise<void>;
@@ -29,6 +30,7 @@ interface TasksCalendarPanelProps {
 
 export function TasksCalendarPanel({
   token,
+  syncTick,
   activeFile,
   meta,
   onUpdateMeta,
@@ -68,7 +70,7 @@ export function TasksCalendarPanel({
     return () => {
       cancelled = true;
     };
-  }, [token]);
+  }, [token, syncTick]);
 
   // Sync selectedListId when switching note
   useEffect(() => {
@@ -96,7 +98,7 @@ export function TasksCalendarPanel({
     return () => {
       cancelled = true;
     };
-  }, [token, selectedListId]);
+  }, [token, selectedListId, syncTick]);
 
   const handleBindProjectList = async () => {
     if (!activeFile) return;
