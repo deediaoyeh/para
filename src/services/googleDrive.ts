@@ -425,3 +425,88 @@ export async function deleteDriveFilePermanently(
     throw new Error(`永久刪除雲端檔案失敗 (${res.status})`);
   }
 }
+
+const SECURITY_FILE_NAME = '_security.json';
+
+export async function readSecurityConfigFile(
+  token: string,
+  rootFolderId: string
+): Promise<{ fileId: string; raw: string } | null> {
+  const q = encodeURIComponent(
+    `name = '${SECURITY_FILE_NAME}' and '${rootFolderId}' in parents and trashed = false`
+  );
+  const listRes = await googleFetch(
+    `${DRIVE_API}/files?q=${q}&fields=files(id)&spaces=drive`,
+    token
+  );
+  if (!listRes.ok) {
+    throw new Error(`查詢安全設定檔失敗 (${listRes.status})`);
+  }
+  const listData = (await listRes.json()) as { files?: { id: string }[] };
+  const fileId = listData.files?.[0]?.id;
+  if (!fileId) return null;
+
+  const contentRes = await googleFetch(
+    `${DRIVE_API}/files/${fileId}?alt=media`,
+    token
+  );
+  if (!contentRes.ok) {
+    throw new Error(`讀取安全設定檔失敗 (${contentRes.status})`);
+  }
+  return { fileId, raw: await contentRes.text() };
+}
+
+export async function saveSecurityConfigFile(
+  token: string,
+  rootFolderId: string,
+  jsonContent: string,
+  existingFileId?: string
+): Promise<string> {
+  if (existingFileId) {
+    const patchRes = await googleFetch(
+      `${DRIVE_UPLOAD_API}/files/${existingFileId}?uploadType=media`,
+      token,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json; charset=UTF-8' },
+        body: jsonContent,
+      }
+    );
+    if (!patchRes.ok) {
+      throw new Error(`更新安全設定檔失敗 (${patchRes.status})`);
+    }
+    return existingFileId;
+  }
+
+  const metadata = {
+    name: SECURITY_FILE_NAME,
+    parents: [rootFolderId],
+    mimeType: 'application/json',
+  };
+  const boundary = 'para_sec_boundary_' + Math.random().toString(36).slice(2);
+  const body =
+    `--${boundary}\r\n` +
+    `Content-Type: application/json; charset=UTF-8\r\n\r\n` +
+    `${JSON.stringify(metadata)}\r\n` +
+    `--${boundary}\r\n` +
+    `Content-Type: application/json; charset=UTF-8\r\n\r\n` +
+    `${jsonContent}\r\n` +
+    `--${boundary}--`;
+
+  const postRes = await googleFetch(
+    `${DRIVE_UPLOAD_API}/files?uploadType=multipart&fields=id`,
+    token,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': `multipart/related; boundary=${boundary}`,
+      },
+      body,
+    }
+  );
+  if (!postRes.ok) {
+    throw new Error(`建立安全設定檔失敗 (${postRes.status})`);
+  }
+  const created = (await postRes.json()) as { id: string };
+  return created.id;
+}

@@ -7,12 +7,14 @@ import {
   Compass,
   FolderKanban,
   Inbox,
+  Lock,
   LogOut,
   PanelRightClose,
   PanelRightOpen,
   Plus,
   RefreshCw,
   Search,
+  ShieldCheck,
 } from 'lucide-react';
 import {
   PARA_BUCKETS,
@@ -35,10 +37,16 @@ import {
 import { parseHtmlWithMeta, serializeHtmlWithMeta } from './utils/htmlMeta';
 import { extractDriveAttachmentsFromHtml } from './utils/htmlAttachments';
 import { LoginScreen } from './components/LoginScreen';
+import { SecurityGate } from './components/SecurityGate';
 import { NoteEditor } from './components/NoteEditor';
 import { HtmlInboxEditor } from './components/HtmlInboxEditor';
 import { QuickCaptureModal } from './components/QuickCaptureModal';
 import { TasksCalendarPanel } from './components/TasksCalendarPanel';
+import {
+  clearSecuritySession,
+  isSecuritySessionValid,
+  type ParaSecurityConfig,
+} from './services/security';
 
 const BUCKET_ICONS: Record<ParaBucket, typeof Inbox> = {
   inbox: Inbox,
@@ -52,6 +60,13 @@ export function App() {
   const [token, setToken] = useState<string | null>(() => getStoredToken());
   const [authError, setAuthError] = useState<string | null>(null);
   const [isLoggingIn, setIsLoggingIn] = useState(false);
+
+  // 雙重驗證安全閘門狀態（PBKDF2-600k + TOTP 2FA）
+  const [securityLoading, setSecurityLoading] = useState(false);
+  const [securityConfig, setSecurityConfig] = useState<ParaSecurityConfig | null>(null);
+  const [securityFileId, setSecurityFileId] = useState<string | undefined>(undefined);
+  const [isUnlocked, setIsUnlocked] = useState<boolean>(() => isSecuritySessionValid());
+  const [isResettingSecurity, setIsResettingSecurity] = useState(false);
 
   const [folderMap, setFolderMap] = useState<ParaFolderMap | null>(null);
   const [files, setFiles] = useState<ParaDriveFile[]>([]);
@@ -160,11 +175,78 @@ export function App() {
     [handleApiError]
   );
 
+  // 登入 Google 後先檢查雲端硬碟安全設定檔 (_security.json)
   useEffect(() => {
-    if (token) {
+    if (!token) return;
+    let cancelled = false;
+    setSecurityLoading(true);
+    (async () => {
+      try {
+        const map = await driveApi.ensureParaFolders(token);
+        if (cancelled) return;
+        setFolderMap(map);
+        const secFile = await driveApi.readSecurityConfigFile(token, map.rootId);
+        if (cancelled) return;
+        if (secFile) {
+          setSecurityFileId(secFile.fileId);
+          setSecurityConfig(JSON.parse(secFile.raw) as ParaSecurityConfig);
+          setIsUnlocked(isSecuritySessionValid());
+        } else {
+          setSecurityFileId(undefined);
+          setSecurityConfig(null);
+          setIsUnlocked(false);
+        }
+      } catch (err) {
+        if (!cancelled) handleApiError(err);
+      } finally {
+        if (!cancelled) setSecurityLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [token, handleApiError]);
+
+  // 通過雙重驗證後才載入所有筆記與工作空間資料
+  useEffect(() => {
+    if (token && isUnlocked && securityConfig && !isResettingSecurity) {
       void loadWorkspace(token);
     }
-  }, [token, loadWorkspace]);
+  }, [token, isUnlocked, securityConfig, isResettingSecurity, loadWorkspace]);
+
+  // 每分鐘檢查 2 小時工作階段憑證是否過期，到期自動重新上鎖
+  useEffect(() => {
+    if (!token || !isUnlocked) return;
+    const id = window.setInterval(() => {
+      if (!isSecuritySessionValid()) {
+        setIsUnlocked(false);
+      }
+    }, 60_000);
+    return () => window.clearInterval(id);
+  }, [token, isUnlocked]);
+
+  const handleSaveSecurityConfig = useCallback(
+    async (nextConfig: ParaSecurityConfig) => {
+      if (!token || !folderMap) {
+        throw new Error('尚未連線 Google 雲端硬碟');
+      }
+      const savedId = await driveApi.saveSecurityConfigFile(
+        token,
+        folderMap.rootId,
+        JSON.stringify(nextConfig, null, 2),
+        securityFileId
+      );
+      setSecurityFileId(savedId);
+      setSecurityConfig(nextConfig);
+    },
+    [token, folderMap, securityFileId]
+  );
+
+  const handleLockWorkspace = () => {
+    clearSecuritySession();
+    setIsUnlocked(false);
+    setIsResettingSecurity(false);
+  };
 
   const handleLogin = async (clientId: string) => {
     setIsLoggingIn(true);
@@ -181,7 +263,12 @@ export function App() {
 
   const handleLogout = () => {
     clearStoredToken();
+    clearSecuritySession();
     setToken(null);
+    setIsUnlocked(false);
+    setSecurityConfig(null);
+    setSecurityFileId(undefined);
+    setIsResettingSecurity(false);
     setFolderMap(null);
     setFiles([]);
     setActiveFile(null);
@@ -283,7 +370,7 @@ export function App() {
 
   // 自動拉取同步：視窗切回焦點時 + 每 30 秒定期背景同步（讓 localhost 與線上雲端平台即時保持一致）
   useEffect(() => {
-    if (!token || !autoSyncEnabled) return;
+    if (!token || !autoSyncEnabled || !isUnlocked || isResettingSecurity) return;
 
     const triggerPull = () => {
       if (document.visibilityState === 'visible') {
@@ -431,6 +518,44 @@ export function App() {
     );
   }
 
+  if (securityLoading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-stone-100 text-xs text-stone-500">
+        正在驗證雲端安全閘門狀態...
+      </div>
+    );
+  }
+
+  if (!securityConfig || isResettingSecurity) {
+    return (
+      <SecurityGate
+        mode="setup"
+        config={securityConfig}
+        onSaveConfig={handleSaveSecurityConfig}
+        onUnlocked={() => {
+          setIsResettingSecurity(false);
+          setIsUnlocked(true);
+        }}
+        onLogout={handleLogout}
+        onCancelSetup={
+          securityConfig ? () => setIsResettingSecurity(false) : undefined
+        }
+      />
+    );
+  }
+
+  if (!isUnlocked) {
+    return (
+      <SecurityGate
+        mode="unlock"
+        config={securityConfig}
+        onSaveConfig={handleSaveSecurityConfig}
+        onUnlocked={() => setIsUnlocked(true)}
+        onLogout={handleLogout}
+      />
+    );
+  }
+
   const bucketFiles = files.filter((f) => f.bucket === activeBucket);
   const inboxCount = files.filter((f) => f.bucket === 'inbox').length;
 
@@ -547,25 +672,45 @@ export function App() {
             })}
           </div>
 
-          <div className="p-2.5 border-t border-stone-200/80 flex items-center justify-between">
-            <button
-              onClick={handleLogout}
-              className="flex items-center gap-1.5 text-xs text-stone-500 hover:text-stone-800 px-2 py-1 rounded cursor-pointer"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              登出
-            </button>
-            <button
-              onClick={() => setShowRightPanel((prev) => !prev)}
-              className="p-1.5 text-stone-500 hover:text-stone-800 rounded cursor-pointer"
-              title="切換待辦任務與行事曆面板"
-            >
-              {showRightPanel ? (
-                <PanelRightClose className="w-4 h-4" />
-              ) : (
-                <PanelRightOpen className="w-4 h-4" />
-              )}
-            </button>
+          <div className="p-2.5 border-t border-stone-200/80 space-y-1">
+            <div className="flex items-center justify-between">
+              <button
+                onClick={handleLockWorkspace}
+                className="flex items-center gap-1.5 text-xs text-amber-800 hover:bg-amber-50 px-2 py-1 rounded cursor-pointer font-medium"
+                title="立即鎖定工作空間（下次需重新輸入主密碼與 6 位數驗證碼）"
+              >
+                <Lock className="w-3.5 h-3.5" />
+                立即鎖定
+              </button>
+              <button
+                onClick={() => setIsResettingSecurity(true)}
+                className="flex items-center gap-1 text-[11px] text-stone-500 hover:text-stone-800 px-1.5 py-1 rounded cursor-pointer"
+                title="重設主管理密碼與重新綁定 2FA QR Code"
+              >
+                <ShieldCheck className="w-3.5 h-3.5" />
+                重設 2FA
+              </button>
+            </div>
+            <div className="flex items-center justify-between">
+              <button
+                onClick={handleLogout}
+                className="flex items-center gap-1.5 text-xs text-stone-500 hover:text-stone-800 px-2 py-1 rounded cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                登出
+              </button>
+              <button
+                onClick={() => setShowRightPanel((prev) => !prev)}
+                className="p-1.5 text-stone-500 hover:text-stone-800 rounded cursor-pointer"
+                title="切換待辦任務與行事曆面板"
+              >
+                {showRightPanel ? (
+                  <PanelRightClose className="w-4 h-4" />
+                ) : (
+                  <PanelRightOpen className="w-4 h-4" />
+                )}
+              </button>
+            </div>
           </div>
         </nav>
 
