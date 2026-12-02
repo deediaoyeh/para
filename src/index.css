@@ -20,3 +20,26 @@
 .markdown-preview table { width: 100%; border-collapse: collapse; margin-bottom: 0.75rem; font-size: 0.9rem; }
 .markdown-preview th, .markdown-preview td { border: 1px solid #e7e5e4; padding: 0.4rem 0.6rem; text-align: left; }
 .markdown-preview th { background: #f5f5f4; font-weight: 600; }
+
+/* 收集箱 HTML 富文本編輯器樣式 */
+.html-editor-content {
+  outline: none;
+  line-height: 1.75;
+  color: #1c1917;
+}
+.html-editor-content h1 { font-size: 1.5rem; font-weight: 700; margin: 1rem 0 0.5rem; }
+.html-editor-content h2 { font-size: 1.25rem; font-weight: 600; margin: 0.85rem 0 0.45rem; }
+.html-editor-content h3 { font-size: 1.1rem; font-weight: 600; margin: 0.75rem 0 0.4rem; }
+.html-editor-content p { margin-bottom: 0.65rem; }
+.html-editor-content ul { list-style-type: disc; padding-left: 1.5rem; margin-bottom: 0.75rem; }
+.html-editor-content ol { list-style-type: decimal; padding-left: 1.5rem; margin-bottom: 0.75rem; }
+.html-editor-content blockquote { border-left: 3px solid #d97706; padding-left: 0.875rem; color: #57534e; margin: 0.75rem 0; background: #fafaf9; padding-top: 0.25rem; padding-bottom: 0.25rem; }
+.html-editor-content a { color: #b45309; text-decoration: underline; }
+.html-editor-content img { max-width: 100%; height: auto; border-radius: 0.5rem; border: 1px solid #e7e5e4; margin: 0.5rem 0; display: block; }
+.html-editor-content figure { margin: 0.75rem 0; }
+.html-editor-content figcaption { font-size: 0.75rem; color: #78716c; margin-top: 0.25rem; }
+.html-editor-content .drive-video-card { margin: 0.85rem 0; border: 1px solid #e7e5e4; border-radius: 0.75rem; overflow: hidden; background: #fafaf9; }
+.html-editor-content .drive-video-frame { width: 100%; aspect-ratio: 16 / 9; border: 0; display: block; background: #0c0a09; }
+.html-editor-content .drive-video-meta { display: flex; align-items: center; justify-content: space-between; padding: 0.5rem 0.75rem; font-size: 0.75rem; color: #57534e; }
+.html-editor-content .drive-attachment-card { display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.5rem 0.85rem; margin: 0.5rem 0; border: 1px solid #e7e5e4; border-radius: 0.5rem; background: #fafaf9; font-size: 0.8125rem; color: #292524; text-decoration: none; }
+.html-editor-content .drive-attachment-card:hover { border-color: #d97706; background: #fffbeb; }

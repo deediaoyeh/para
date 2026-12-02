@@ -1,0 +1,589 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  Archive,
+  Bold,
+  Code2,
+  Eye,
+  Film,
+  FolderInput,
+  Heading1,
+  Heading2,
+  ImagePlus,
+  Italic,
+  Link2,
+  List,
+  ListOrdered,
+  Loader2,
+  Paperclip,
+  Quote,
+  RemoveFormatting,
+  Save,
+  Strikethrough,
+  Trash2,
+  Underline,
+} from 'lucide-react';
+import {
+  PARA_BUCKETS,
+  type ParaBucket,
+  type ParaDriveFile,
+  type ParaNoteMeta,
+} from '../types/para';
+import {
+  fetchDriveFileBlobUrl,
+  uploadAttachmentFile,
+} from '../services/googleDrive';
+
+interface HtmlInboxEditorProps {
+  token: string;
+  attachmentsFolderId: string;
+  file: ParaDriveFile;
+  meta: ParaNoteMeta;
+  html: string;
+  isDirty: boolean;
+  isSaving: boolean;
+  onChangeHtml: (nextHtml: string) => void;
+  onChangeMeta: (patch: Partial<ParaNoteMeta>) => void;
+  onSave: () => Promise<void>;
+  onMoveBucket: (target: ParaBucket) => Promise<void>;
+  onTrash: () => Promise<void>;
+  onError: (err: unknown) => void;
+}
+
+function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  const units = ['B', 'KB', 'MB', 'GB'];
+  let idx = 0;
+  let val = bytes;
+  while (val >= 1024 && idx < units.length - 1) {
+    val /= 1024;
+    idx++;
+  }
+  return `${val.toFixed(idx === 0 ? 0 : 1)} ${units[idx]}`;
+}
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+/** 將編輯器 DOM 中暫時性的 blob: URL 還原為可持久化的 Google Drive 參照，保留 data-drive-file-id */
+function serializeCleanHtml(container: HTMLElement): string {
+  const clone = container.cloneNode(true) as HTMLElement;
+  clone.querySelectorAll<HTMLImageElement>('img[data-drive-file-id]').forEach((img) => {
+    const fileId = img.getAttribute('data-drive-file-id');
+    if (fileId) {
+      img.setAttribute('src', `https://drive.google.com/uc?export=view&id=${fileId}`);
+    }
+  });
+  return clone.innerHTML;
+}
+
+export function HtmlInboxEditor({
+  token,
+  attachmentsFolderId,
+  file,
+  meta,
+  html,
+  isDirty,
+  isSaving,
+  onChangeHtml,
+  onChangeMeta,
+  onSave,
+  onMoveBucket,
+  onTrash,
+  onError,
+}: HtmlInboxEditorProps) {
+  const editorRef = useRef<HTMLDivElement>(null);
+  const imageInputRef = useRef<HTMLInputElement>(null);
+  const videoInputRef = useRef<HTMLInputElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const blobUrlCacheRef = useRef<Map<string, string>>(new Map());
+  const isInternalChangeRef = useRef(false);
+
+  const [showSource, setShowSource] = useState(false);
+  const [uploadingLabel, setUploadingLabel] = useState<string | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
+
+  // 將編輯器中帶有 data-drive-file-id 的圖片載入成授權後的 Blob URL，確保私有雲端圖片不破圖
+  const hydrateDriveImages = useCallback(async () => {
+    const container = editorRef.current;
+    if (!container) return;
+    const imgs = Array.from(
+      container.querySelectorAll<HTMLImageElement>('img[data-drive-file-id]')
+    );
+    for (const img of imgs) {
+      const fileId = img.getAttribute('data-drive-file-id');
+      if (!fileId) continue;
+      const cached = blobUrlCacheRef.current.get(fileId);
+      if (cached) {
+        if (img.src !== cached) img.src = cached;
+        continue;
+      }
+      try {
+        const blobUrl = await fetchDriveFileBlobUrl(token, fileId);
+        blobUrlCacheRef.current.set(fileId, blobUrl);
+        img.src = blobUrl;
+      } catch {
+        // 若單張圖片讀取失敗則保留原連結，不中斷整體編輯
+      }
+    }
+  }, [token]);
+
+  // 切換檔案或由原始碼切回視覺化編輯時同步 DOM
+  useEffect(() => {
+    if (showSource) return;
+    const container = editorRef.current;
+    if (!container) return;
+    if (isInternalChangeRef.current) {
+      isInternalChangeRef.current = false;
+      return;
+    }
+    container.innerHTML = html || '<p><br></p>';
+    void hydrateDriveImages();
+  }, [file.id, html, showSource, hydrateDriveImages]);
+
+  // 元件卸載時釋放 Blob URLs
+  useEffect(() => {
+    const cache = blobUrlCacheRef.current;
+    return () => {
+      cache.forEach((url) => URL.revokeObjectURL(url));
+      cache.clear();
+    };
+  }, []);
+
+  const syncDomToParent = useCallback(() => {
+    const container = editorRef.current;
+    if (!container) return;
+    isInternalChangeRef.current = true;
+    onChangeHtml(serializeCleanHtml(container));
+  }, [onChangeHtml]);
+
+  const execCmd = (command: string, value?: string) => {
+    editorRef.current?.focus();
+    document.execCommand(command, false, value);
+    syncDomToParent();
+  };
+
+  const handleInsertLink = () => {
+    const url = window.prompt('請輸入超連結網址（含 https://）：')?.trim();
+    if (!url) return;
+    execCmd('createLink', url);
+  };
+
+  const insertHtmlAtCursor = (snippet: string) => {
+    const container = editorRef.current;
+    if (!container) return;
+    container.focus();
+    const inserted = document.execCommand('insertHTML', false, snippet);
+    if (!inserted) {
+      container.insertAdjacentHTML('beforeend', snippet);
+    }
+    syncDomToParent();
+  };
+
+  const uploadAndInsertFiles = async (fileList: FileList | File[]) => {
+    const items = Array.from(fileList);
+    if (items.length === 0) return;
+
+    for (const item of items) {
+      setUploadingLabel(`正在上傳「${item.name}」至 Google 雲端硬碟...`);
+      try {
+        const uploaded = await uploadAttachmentFile(
+          token,
+          attachmentsFolderId,
+          item
+        );
+        const safeName = escapeHtml(uploaded.name);
+        const safeLink = escapeHtml(uploaded.webViewLink);
+        const sizeLabel = formatBytes(uploaded.size);
+
+        if (uploaded.mimeType.startsWith('image/')) {
+          const localBlobUrl = URL.createObjectURL(item);
+          blobUrlCacheRef.current.set(uploaded.id, localBlobUrl);
+          const snippet =
+            `<figure data-drive-file-id="${uploaded.id}">` +
+            `<img src="${localBlobUrl}" data-drive-file-id="${uploaded.id}" alt="${safeName}" />` +
+            `<figcaption>${safeName}（${sizeLabel}）· <a href="${safeLink}" target="_blank" rel="noreferrer">雲端原檔</a></figcaption>` +
+            `</figure><p><br></p>`;
+          if (showSource) {
+            onChangeHtml(
+              `${html}\n<figure data-drive-file-id="${uploaded.id}"><img src="https://drive.google.com/uc?export=view&id=${uploaded.id}" data-drive-file-id="${uploaded.id}" alt="${safeName}" /><figcaption>${safeName}（${sizeLabel}）</figcaption></figure>`
+            );
+          } else {
+            insertHtmlAtCursor(snippet);
+          }
+        } else if (uploaded.mimeType.startsWith('video/')) {
+          const previewUrl = `https://drive.google.com/file/d/${uploaded.id}/preview`;
+          const snippet =
+            `<div class="drive-video-card" data-drive-video-id="${uploaded.id}" contenteditable="false">` +
+            `<iframe class="drive-video-frame" src="${previewUrl}" allow="autoplay; fullscreen" allowfullscreen></iframe>` +
+            `<div class="drive-video-meta">` +
+            `<span>🎬 ${safeName}（${sizeLabel}）</span>` +
+            `<a href="${safeLink}" target="_blank" rel="noreferrer">在雲端硬碟開啟影片</a>` +
+            `</div></div><p><br></p>`;
+          if (showSource) {
+            onChangeHtml(`${html}\n${snippet}`);
+          } else {
+            insertHtmlAtCursor(snippet);
+          }
+        } else {
+          const snippet =
+            `<p><a class="drive-attachment-card" data-drive-attachment-id="${uploaded.id}" href="${safeLink}" target="_blank" rel="noreferrer" contenteditable="false">` +
+            `📎 <span>${safeName}</span> <span style="color:#78716c;font-size:0.75rem;">（${sizeLabel}）</span>` +
+            `</a></p><p><br></p>`;
+          if (showSource) {
+            onChangeHtml(`${html}\n${snippet}`);
+          } else {
+            insertHtmlAtCursor(snippet);
+          }
+        }
+      } catch (err) {
+        onError(err);
+      }
+    }
+    setUploadingLabel(null);
+  };
+
+  const handlePaste = async (e: React.ClipboardEvent<HTMLDivElement>) => {
+    const pastedFiles = Array.from(e.clipboardData.files);
+    if (pastedFiles.length > 0) {
+      e.preventDefault();
+      await uploadAndInsertFiles(pastedFiles);
+    }
+  };
+
+  const handleDrop = async (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setIsDragging(false);
+    const droppedFiles = Array.from(e.dataTransfer.files);
+    if (droppedFiles.length > 0) {
+      await uploadAndInsertFiles(droppedFiles);
+    }
+  };
+
+  return (
+    <div className="flex-1 flex flex-col h-full min-w-0 bg-white">
+      {/* Hidden File Inputs */}
+      <input
+        ref={imageInputRef}
+        type="file"
+        accept="image/*"
+        multiple
+        className="hidden"
+        onChange={(e) => {
+          if (e.target.files) void uploadAndInsertFiles(e.target.files);
+          e.target.value = '';
+        }}
+      />
+      <input
+        ref={videoInputRef}
+        type="file"
+        accept="video/*"
+        multiple
+        className="hidden"
+        onChange={(e) => {
+          if (e.target.files) void uploadAndInsertFiles(e.target.files);
+          e.target.value = '';
+        }}
+      />
+      <input
+        ref={fileInputRef}
+        type="file"
+        multiple
+        className="hidden"
+        onChange={(e) => {
+          if (e.target.files) void uploadAndInsertFiles(e.target.files);
+          e.target.value = '';
+        }}
+      />
+
+      {/* Top Metadata & Action Bar */}
+      <div className="px-5 py-3 border-b border-stone-200 flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2">
+            <h2 className="text-base font-bold text-stone-900 truncate">
+              {file.name.replace(/\.html?$/i, '')}
+            </h2>
+            <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-medium shrink-0">
+              HTML 富文本
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-3 mt-1.5 text-xs text-stone-500">
+            <label className="flex items-center gap-1">
+              <span>死線:</span>
+              <input
+                type="date"
+                value={meta.deadline ?? ''}
+                onChange={(e) => onChangeMeta({ deadline: e.target.value })}
+                className="border border-stone-200 rounded px-1.5 py-0.5 text-xs text-stone-700"
+              />
+            </label>
+            <label className="flex items-center gap-1">
+              <span>領域:</span>
+              <input
+                type="text"
+                value={meta.area ?? ''}
+                onChange={(e) => onChangeMeta({ area: e.target.value })}
+                placeholder="例如：職涯 / 健康"
+                className="border border-stone-200 rounded px-2 py-0.5 text-xs text-stone-700 w-28"
+              />
+            </label>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1 border border-stone-200 rounded-lg px-2 py-1 bg-stone-50">
+            <FolderInput className="w-3.5 h-3.5 text-stone-500" />
+            <select
+              value={file.bucket}
+              onChange={(e) => void onMoveBucket(e.target.value as ParaBucket)}
+              className="text-xs bg-transparent text-stone-700 focus:outline-none cursor-pointer"
+              title="移動至其他 PARA 分類"
+            >
+              {PARA_BUCKETS.map((b) => (
+                <option key={b.key} value={b.key}>
+                  {b.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {file.bucket !== 'archives' && (
+            <button
+              onClick={() => void onMoveBucket('archives')}
+              className="p-1.5 border border-stone-200 rounded-lg text-stone-600 hover:bg-stone-100 cursor-pointer"
+              title="一鍵移至封存區"
+            >
+              <Archive className="w-3.5 h-3.5" />
+            </button>
+          )}
+
+          <button
+            onClick={() => setShowSource((prev) => !prev)}
+            className={`flex items-center gap-1 px-2.5 py-1.5 border rounded-lg text-xs cursor-pointer ${
+              showSource
+                ? 'bg-stone-900 text-white border-stone-900'
+                : 'bg-white text-stone-700 border-stone-200 hover:bg-stone-50'
+            }`}
+            title="切換視覺化編輯與 HTML 原始碼"
+          >
+            {showSource ? (
+              <>
+                <Eye className="w-3.5 h-3.5" />
+                視覺化編輯
+              </>
+            ) : (
+              <>
+                <Code2 className="w-3.5 h-3.5" />
+                HTML 原始碼
+              </>
+            )}
+          </button>
+
+          <button
+            onClick={() => void onSave()}
+            disabled={!isDirty || isSaving}
+            className={`flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+              isDirty
+                ? 'bg-amber-600 hover:bg-amber-700 text-white'
+                : 'bg-stone-100 text-stone-400'
+            }`}
+          >
+            <Save className="w-3.5 h-3.5" />
+            {isSaving ? '儲存中...' : isDirty ? '儲存 (⌘S)' : '已同步'}
+          </button>
+
+          <button
+            onClick={() => void onTrash()}
+            className="p-1.5 text-stone-400 hover:text-red-600 rounded-lg hover:bg-red-50 cursor-pointer"
+            title="移至雲端硬碟垃圾桶"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
+
+      {/* HTML Formatting & Media Upload Toolbar */}
+      <div className="px-4 py-2 border-b border-stone-200 bg-stone-50/80 flex flex-wrap items-center gap-1">
+        {!showSource && (
+          <>
+            <button
+              type="button"
+              onClick={() => execCmd('formatBlock', 'H1')}
+              className="p-1.5 rounded hover:bg-stone-200/70 text-stone-700 cursor-pointer"
+              title="大標題 (H1)"
+            >
+              <Heading1 className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => execCmd('formatBlock', 'H2')}
+              className="p-1.5 rounded hover:bg-stone-200/70 text-stone-700 cursor-pointer"
+              title="中標題 (H2)"
+            >
+              <Heading2 className="w-4 h-4" />
+            </button>
+            <span className="w-px h-4 bg-stone-300 mx-1" />
+            <button
+              type="button"
+              onClick={() => execCmd('bold')}
+              className="p-1.5 rounded hover:bg-stone-200/70 text-stone-700 cursor-pointer"
+              title="粗體"
+            >
+              <Bold className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => execCmd('italic')}
+              className="p-1.5 rounded hover:bg-stone-200/70 text-stone-700 cursor-pointer"
+              title="斜體"
+            >
+              <Italic className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => execCmd('underline')}
+              className="p-1.5 rounded hover:bg-stone-200/70 text-stone-700 cursor-pointer"
+              title="底線"
+            >
+              <Underline className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => execCmd('strikeThrough')}
+              className="p-1.5 rounded hover:bg-stone-200/70 text-stone-700 cursor-pointer"
+              title="刪除線"
+            >
+              <Strikethrough className="w-4 h-4" />
+            </button>
+            <span className="w-px h-4 bg-stone-300 mx-1" />
+            <button
+              type="button"
+              onClick={() => execCmd('insertUnorderedList')}
+              className="p-1.5 rounded hover:bg-stone-200/70 text-stone-700 cursor-pointer"
+              title="項目清單"
+            >
+              <List className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => execCmd('insertOrderedList')}
+              className="p-1.5 rounded hover:bg-stone-200/70 text-stone-700 cursor-pointer"
+              title="編號清單"
+            >
+              <ListOrdered className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => execCmd('formatBlock', 'BLOCKQUOTE')}
+              className="p-1.5 rounded hover:bg-stone-200/70 text-stone-700 cursor-pointer"
+              title="引用區塊"
+            >
+              <Quote className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={handleInsertLink}
+              className="p-1.5 rounded hover:bg-stone-200/70 text-stone-700 cursor-pointer"
+              title="插入超連結"
+            >
+              <Link2 className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => execCmd('removeFormat')}
+              className="p-1.5 rounded hover:bg-stone-200/70 text-stone-700 cursor-pointer"
+              title="清除文字格式"
+            >
+              <RemoveFormatting className="w-4 h-4" />
+            </button>
+            <span className="w-px h-4 bg-stone-300 mx-1.5" />
+          </>
+        )}
+
+        {/* Media & Attachment Upload Buttons */}
+        <button
+          type="button"
+          disabled={Boolean(uploadingLabel)}
+          onClick={() => imageInputRef.current?.click()}
+          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-white border border-stone-200 hover:border-amber-500 text-stone-700 disabled:opacity-50 cursor-pointer"
+          title="上傳圖片至 Google 雲端硬碟並插入筆記"
+        >
+          <ImagePlus className="w-3.5 h-3.5 text-amber-700" />
+          匯入圖片
+        </button>
+
+        <button
+          type="button"
+          disabled={Boolean(uploadingLabel)}
+          onClick={() => videoInputRef.current?.click()}
+          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-white border border-stone-200 hover:border-amber-500 text-stone-700 disabled:opacity-50 cursor-pointer"
+          title="上傳影片至 Google 雲端硬碟並嵌入播放器"
+        >
+          <Film className="w-3.5 h-3.5 text-amber-700" />
+          匯入影片
+        </button>
+
+        <button
+          type="button"
+          disabled={Boolean(uploadingLabel)}
+          onClick={() => fileInputRef.current?.click()}
+          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-white border border-stone-200 hover:border-amber-500 text-stone-700 disabled:opacity-50 cursor-pointer"
+          title="上傳任意檔案（PDF、文件、壓縮檔等）至 Google 雲端硬碟"
+        >
+          <Paperclip className="w-3.5 h-3.5 text-amber-700" />
+          附加檔案
+        </button>
+
+        {uploadingLabel && (
+          <span className="ml-auto inline-flex items-center gap-1.5 text-xs text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-md">
+            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            {uploadingLabel}
+          </span>
+        )}
+      </div>
+
+      {/* Main Editable Area */}
+      <div
+        className={`flex-1 min-h-0 overflow-y-auto relative ${
+          isDragging ? 'ring-2 ring-inset ring-amber-500 bg-amber-50/30' : ''
+        }`}
+        onDragOver={(e) => {
+          e.preventDefault();
+          setIsDragging(true);
+        }}
+        onDragLeave={() => setIsDragging(false)}
+        onDrop={(e) => void handleDrop(e)}
+      >
+        {isDragging && (
+          <div className="absolute inset-0 z-10 flex items-center justify-center bg-amber-50/80 pointer-events-none">
+            <div className="px-5 py-3 rounded-xl bg-white border-2 border-dashed border-amber-500 text-sm font-medium text-amber-900 shadow-sm">
+              放開滑鼠即可上傳圖片、影片或檔案至 Google 雲端硬碟
+            </div>
+          </div>
+        )}
+
+        {showSource ? (
+          <textarea
+            value={html}
+            onChange={(e) => onChangeHtml(e.target.value)}
+            placeholder="輸入或編輯 HTML 原始碼..."
+            className="w-full h-full resize-none p-6 text-sm leading-relaxed text-stone-800 font-mono focus:outline-none"
+          />
+        ) : (
+          <div
+            ref={editorRef}
+            contentEditable
+            suppressContentEditableWarning
+            onInput={syncDomToParent}
+            onPaste={(e) => void handlePaste(e)}
+            className="html-editor-content min-h-full p-6 text-sm"
+          />
+        )}
+      </div>
+    </div>
+  );
+}

@@ -30,8 +30,10 @@ import {
   parseMarkdownWithFrontmatter,
   serializeMarkdownWithFrontmatter,
 } from './utils/frontmatter';
+import { parseHtmlWithMeta, serializeHtmlWithMeta } from './utils/htmlMeta';
 import { LoginScreen } from './components/LoginScreen';
 import { NoteEditor } from './components/NoteEditor';
+import { HtmlInboxEditor } from './components/HtmlInboxEditor';
 import { QuickCaptureModal } from './components/QuickCaptureModal';
 import { TasksCalendarPanel } from './components/TasksCalendarPanel';
 
@@ -128,7 +130,7 @@ export function App() {
     setActiveFile(file);
     setIsDirty(false);
 
-    if (!file.isMarkdown) {
+    if (!file.isMarkdown && !file.isHtml) {
       setNoteMeta({});
       setNoteBody('');
       return;
@@ -139,9 +141,15 @@ export function App() {
 
     try {
       const raw = savedDraft ?? (await driveApi.readMarkdownFile(token, file.id));
-      const { meta, body } = parseMarkdownWithFrontmatter(raw);
-      setNoteMeta(meta);
-      setNoteBody(body);
+      if (file.isHtml) {
+        const { meta, html } = parseHtmlWithMeta(raw);
+        setNoteMeta(meta);
+        setNoteBody(html);
+      } else {
+        const { meta, body } = parseMarkdownWithFrontmatter(raw);
+        setNoteMeta(meta);
+        setNoteBody(body);
+      }
       if (savedDraft) {
         setIsDirty(true);
         setStatusBanner('已還原尚未同步的本機草稿');
@@ -153,14 +161,24 @@ export function App() {
 
   const saveCurrentNote = useCallback(
     async (overrideMeta?: ParaNoteMeta) => {
-      if (!token || !activeFile || !activeFile.isMarkdown) return;
+      if (!token || !activeFile || (!activeFile.isMarkdown && !activeFile.isHtml)) {
+        return;
+      }
       setIsSaving(true);
       try {
-        const content = serializeMarkdownWithFrontmatter(
-          overrideMeta ?? noteMeta,
-          noteBody
-        );
-        await driveApi.updateMarkdownFile(token, activeFile.id, content);
+        if (activeFile.isHtml) {
+          const content = serializeHtmlWithMeta(
+            overrideMeta ?? noteMeta,
+            noteBody
+          );
+          await driveApi.updateHtmlFile(token, activeFile.id, content);
+        } else {
+          const content = serializeMarkdownWithFrontmatter(
+            overrideMeta ?? noteMeta,
+            noteBody
+          );
+          await driveApi.updateMarkdownFile(token, activeFile.id, content);
+        }
         localStorage.removeItem(`para_draft_${activeFile.id}`);
         setIsDirty(false);
         setStatusBanner(null);
@@ -175,8 +193,12 @@ export function App() {
 
   // Persist local draft when dirty
   useEffect(() => {
-    if (!activeFile || !activeFile.isMarkdown || !isDirty) return;
-    const serialized = serializeMarkdownWithFrontmatter(noteMeta, noteBody);
+    if (!activeFile || (!activeFile.isMarkdown && !activeFile.isHtml) || !isDirty) {
+      return;
+    }
+    const serialized = activeFile.isHtml
+      ? serializeHtmlWithMeta(noteMeta, noteBody)
+      : serializeMarkdownWithFrontmatter(noteMeta, noteBody);
     localStorage.setItem(`para_draft_${activeFile.id}`, serialized);
   }, [activeFile, noteMeta, noteBody, isDirty]);
 
@@ -206,12 +228,31 @@ export function App() {
 
     const initialMeta: ParaNoteMeta =
       bucket === 'projects' ? { status: 'active' } : {};
-    const content = serializeMarkdownWithFrontmatter(
-      initialMeta,
-      `# ${title}\n\n`
-    );
 
     try {
+      if (bucket === 'inbox') {
+        const initialHtml = `<h1>${title}</h1><p><br></p>`;
+        const content = serializeHtmlWithMeta(initialMeta, initialHtml);
+        const created = await driveApi.createHtmlFile(
+          token,
+          folderMap.folders[bucket],
+          title,
+          content
+        );
+        const newFile: ParaDriveFile = { ...created, bucket };
+        setFiles((prev) => [newFile, ...prev]);
+        setActiveBucket(bucket);
+        setActiveFile(newFile);
+        setNoteMeta(initialMeta);
+        setNoteBody(initialHtml);
+        setIsDirty(false);
+        return;
+      }
+
+      const content = serializeMarkdownWithFrontmatter(
+        initialMeta,
+        `# ${title}\n\n`
+      );
       const created = await driveApi.createMarkdownFile(
         token,
         folderMap.folders[bucket],
@@ -429,12 +470,19 @@ export function App() {
                       isActive ? 'bg-amber-50/90' : 'hover:bg-stone-50'
                     }`}
                   >
-                    <div
-                      className={`text-xs font-medium truncate ${
-                        isActive ? 'text-amber-950' : 'text-stone-800'
-                      }`}
-                    >
-                      {file.name.replace(/\.md$/i, '')}
+                    <div className="flex items-center justify-between gap-1.5">
+                      <div
+                        className={`text-xs font-medium truncate ${
+                          isActive ? 'text-amber-950' : 'text-stone-800'
+                        }`}
+                      >
+                        {file.name.replace(/\.(md|html?)$/i, '')}
+                      </div>
+                      {file.isHtml && (
+                        <span className="text-[9px] px-1 py-0.2 rounded bg-amber-100 text-amber-800 shrink-0">
+                          HTML
+                        </span>
+                      )}
                     </div>
                     {file.modifiedTime && (
                       <div className="text-[10px] text-stone-400 mt-0.5">
@@ -448,25 +496,49 @@ export function App() {
           </div>
         </section>
 
-        {/* Main Editor */}
-        <NoteEditor
-          file={activeFile}
-          meta={noteMeta}
-          body={noteBody}
-          isDirty={isDirty}
-          isSaving={isSaving}
-          onChangeBody={(next) => {
-            setNoteBody(next);
-            setIsDirty(true);
-          }}
-          onChangeMeta={(patch) => {
-            setNoteMeta((prev) => ({ ...prev, ...patch }));
-            setIsDirty(true);
-          }}
-          onSave={() => saveCurrentNote()}
-          onMoveBucket={handleMoveBucket}
-          onTrash={handleTrashActiveFile}
-        />
+        {/* Main Editor (HTML Rich Editor for Inbox/HTML files, Markdown for others) */}
+        {activeFile?.isHtml && folderMap ? (
+          <HtmlInboxEditor
+            token={token}
+            attachmentsFolderId={folderMap.attachmentsId}
+            file={activeFile}
+            meta={noteMeta}
+            html={noteBody}
+            isDirty={isDirty}
+            isSaving={isSaving}
+            onChangeHtml={(next) => {
+              setNoteBody(next);
+              setIsDirty(true);
+            }}
+            onChangeMeta={(patch) => {
+              setNoteMeta((prev) => ({ ...prev, ...patch }));
+              setIsDirty(true);
+            }}
+            onSave={() => saveCurrentNote()}
+            onMoveBucket={handleMoveBucket}
+            onTrash={handleTrashActiveFile}
+            onError={handleApiError}
+          />
+        ) : (
+          <NoteEditor
+            file={activeFile}
+            meta={noteMeta}
+            body={noteBody}
+            isDirty={isDirty}
+            isSaving={isSaving}
+            onChangeBody={(next) => {
+              setNoteBody(next);
+              setIsDirty(true);
+            }}
+            onChangeMeta={(patch) => {
+              setNoteMeta((prev) => ({ ...prev, ...patch }));
+              setIsDirty(true);
+            }}
+            onSave={() => saveCurrentNote()}
+            onMoveBucket={handleMoveBucket}
+            onTrash={handleTrashActiveFile}
+          />
+        )}
 
         {/* Right Tasks & Calendar Panel */}
         {showRightPanel && (

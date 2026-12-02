@@ -3,12 +3,14 @@ import {
   type ParaBucket,
   type ParaDriveFile,
   type ParaFolderMap,
+  type UploadedDriveAttachment,
 } from '../types/para';
 import { googleFetch } from './googleAuth';
 
 const DRIVE_API = 'https://www.googleapis.com/drive/v3';
 const DRIVE_UPLOAD_API = 'https://www.googleapis.com/upload/drive/v3';
 const ROOT_FOLDER_NAME = 'PARA_System';
+const ATTACHMENTS_FOLDER_NAME = '_Attachments';
 const FOLDER_MIME = 'application/vnd.google-apps.folder';
 
 async function findFolderByName(
@@ -62,6 +64,15 @@ export async function ensureParaFolders(token: string): Promise<ParaFolderMap> {
     rootId = await createFolder(token, ROOT_FOLDER_NAME);
   }
 
+  let attachmentsId = await findFolderByName(
+    token,
+    ATTACHMENTS_FOLDER_NAME,
+    rootId
+  );
+  if (!attachmentsId) {
+    attachmentsId = await createFolder(token, ATTACHMENTS_FOLDER_NAME, rootId);
+  }
+
   const folderEntries = await Promise.all(
     PARA_BUCKETS.map(async (b) => {
       let id = await findFolderByName(token, b.folderName, rootId);
@@ -73,7 +84,7 @@ export async function ensureParaFolders(token: string): Promise<ParaFolderMap> {
   );
 
   const folders = Object.fromEntries(folderEntries) as Record<ParaBucket, string>;
-  return { rootId, folders };
+  return { rootId, attachmentsId, folders };
 }
 
 export async function listBucketFiles(
@@ -104,14 +115,24 @@ export async function listBucketFiles(
     }[];
   };
 
-  return (data.files ?? []).map((f) => ({
-    ...f,
-    bucket,
-    isMarkdown:
-      f.name.toLowerCase().endsWith('.md') ||
-      f.mimeType === 'text/markdown' ||
-      f.mimeType === 'text/plain',
-  }));
+  return (data.files ?? []).map((f) => {
+    const lower = f.name.toLowerCase();
+    const isHtml =
+      lower.endsWith('.html') ||
+      lower.endsWith('.htm') ||
+      f.mimeType === 'text/html';
+    const isMarkdown =
+      !isHtml &&
+      (lower.endsWith('.md') ||
+        f.mimeType === 'text/markdown' ||
+        f.mimeType === 'text/plain');
+    return {
+      ...f,
+      bucket,
+      isMarkdown,
+      isHtml,
+    };
+  });
 }
 
 export async function readMarkdownFile(
@@ -176,7 +197,156 @@ export async function createMarkdownFile(
     ...created,
     bucket: 'inbox',
     isMarkdown: true,
+    isHtml: false,
   };
+}
+
+export async function createHtmlFile(
+  token: string,
+  folderId: string,
+  fileName: string,
+  htmlContent: string
+): Promise<ParaDriveFile & { bucket: ParaBucket }> {
+  const normalizedName = fileName.toLowerCase().endsWith('.html')
+    ? fileName
+    : `${fileName}.html`;
+  const metadata = {
+    name: normalizedName,
+    parents: [folderId],
+    mimeType: 'text/html',
+  };
+
+  const boundary = 'para_html_boundary_' + Math.random().toString(36).slice(2);
+  const multipartBody =
+    `--${boundary}\r\n` +
+    `Content-Type: application/json; charset=UTF-8\r\n\r\n` +
+    `${JSON.stringify(metadata)}\r\n` +
+    `--${boundary}\r\n` +
+    `Content-Type: text/html; charset=UTF-8\r\n\r\n` +
+    `${htmlContent}\r\n` +
+    `--${boundary}--`;
+
+  const res = await googleFetch(
+    `${DRIVE_UPLOAD_API}/files?uploadType=multipart&fields=id,name,mimeType,modifiedTime,webViewLink`,
+    token,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': `multipart/related; boundary=${boundary}`,
+      },
+      body: multipartBody,
+    }
+  );
+
+  if (!res.ok) {
+    throw new Error(`建立 HTML 筆記失敗 (${res.status})`);
+  }
+
+  const created = (await res.json()) as {
+    id: string;
+    name: string;
+    mimeType: string;
+    modifiedTime?: string;
+    webViewLink?: string;
+  };
+
+  return {
+    ...created,
+    bucket: 'inbox',
+    isMarkdown: false,
+    isHtml: true,
+  };
+}
+
+export async function updateHtmlFile(
+  token: string,
+  fileId: string,
+  htmlContent: string
+): Promise<void> {
+  const res = await googleFetch(
+    `${DRIVE_UPLOAD_API}/files/${fileId}?uploadType=media`,
+    token,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'text/html; charset=UTF-8' },
+      body: htmlContent,
+    }
+  );
+  if (!res.ok) {
+    throw new Error(`儲存 HTML 筆記失敗 (${res.status})`);
+  }
+}
+
+export async function uploadAttachmentFile(
+  token: string,
+  attachmentsFolderId: string,
+  file: File
+): Promise<UploadedDriveAttachment> {
+  const safeName = `${Date.now()}_${file.name}`;
+  const mimeType = file.type || 'application/octet-stream';
+  const metadata = {
+    name: safeName,
+    parents: [attachmentsFolderId],
+    mimeType,
+  };
+
+  const boundary = 'para_bin_boundary_' + Math.random().toString(36).slice(2);
+  const multipartBlob = new Blob(
+    [
+      `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n`,
+      JSON.stringify(metadata),
+      `\r\n--${boundary}\r\nContent-Type: ${mimeType}\r\n\r\n`,
+      file,
+      `\r\n--${boundary}--`,
+    ],
+    { type: `multipart/related; boundary=${boundary}` }
+  );
+
+  const res = await googleFetch(
+    `${DRIVE_UPLOAD_API}/files?uploadType=multipart&fields=id,name,mimeType,size,webViewLink`,
+    token,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': `multipart/related; boundary=${boundary}`,
+      },
+      body: multipartBlob,
+    }
+  );
+
+  if (!res.ok) {
+    throw new Error(`上傳檔案「${file.name}」至雲端硬碟失敗 (${res.status})`);
+  }
+
+  const uploaded = (await res.json()) as {
+    id: string;
+    name: string;
+    mimeType: string;
+    size?: string;
+    webViewLink?: string;
+  };
+
+  return {
+    id: uploaded.id,
+    name: file.name,
+    mimeType: uploaded.mimeType || mimeType,
+    size: Number(uploaded.size ?? file.size),
+    webViewLink:
+      uploaded.webViewLink ||
+      `https://drive.google.com/file/d/${uploaded.id}/view`,
+  };
+}
+
+export async function fetchDriveFileBlobUrl(
+  token: string,
+  fileId: string
+): Promise<string> {
+  const res = await googleFetch(`${DRIVE_API}/files/${fileId}?alt=media`, token);
+  if (!res.ok) {
+    throw new Error(`讀取雲端媒體失敗 (${res.status})`);
+  }
+  const blob = await res.blob();
+  return URL.createObjectURL(blob);
 }
 
 export async function updateMarkdownFile(

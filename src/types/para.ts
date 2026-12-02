@@ -31,11 +31,21 @@ export interface ParaDriveFile {
   webViewLink?: string;
   bucket: ParaBucket;
   isMarkdown: boolean;
+  isHtml: boolean;
 }
 
 export interface ParaFolderMap {
   rootId: string;
+  attachmentsId: string;
   folders: Record<ParaBucket, string>;
+}
+
+export interface UploadedDriveAttachment {
+  id: string;
+  name: string;
+  mimeType: string;
+  size: number;
+  webViewLink: string;
 }
 
 export interface GoogleTaskItem {
