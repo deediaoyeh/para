@@ -1,16 +1,35 @@
 import { useState } from 'react';
 import {
   ArrowRight,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  Circle,
   ExternalLink,
+  Flag,
   FolderKanban,
+  GitBranch,
   Globe,
   Plus,
   RotateCcw,
   Tag,
+  Trash2,
   X,
 } from 'lucide-react';
-import type { ParaBucket, ParaDriveFile, ParaNoteMeta } from '../types/para';
-import { getDeadlineCountdown, stripFileExtension } from '../utils/paraHelpers';
+import type {
+  ParaBucket,
+  ParaDriveFile,
+  ParaNoteMeta,
+  ProjectMilestone,
+  ProjectPriority,
+  ProjectStatus,
+} from '../types/para';
+import {
+  PROJECT_PRIORITY_OPTIONS,
+  PROJECT_STATUS_OPTIONS,
+  getDeadlineCountdown,
+  stripFileExtension,
+} from '../utils/paraHelpers';
 
 interface NoteMetaHeaderProps {
   file: ParaDriveFile;
@@ -34,8 +53,14 @@ export function NoteMetaHeader({
   onCreateProjectFromArea,
 }: NoteMetaHeaderProps) {
   const [tagInput, setTagInput] = useState('');
+  const [showMilestones, setShowMilestones] = useState(false);
+  const [newMilestoneTitle, setNewMilestoneTitle] = useState('');
+  const [newMilestoneDate, setNewMilestoneDate] = useState('');
 
   const areaFiles = allFiles.filter((f) => f.bucket === 'areas');
+  const otherProjects = allFiles.filter(
+    (f) => f.bucket === 'projects' && f.id !== file.id
+  );
   const areaNames = Array.from(
     new Set([
       ...areaFiles.map((f) => stripFileExtension(f.name)),
@@ -54,6 +79,46 @@ export function NoteMetaHeader({
 
   const countdown = getDeadlineCountdown(meta.deadline);
   const tags = Array.isArray(meta.tags) ? meta.tags : [];
+  const milestones = Array.isArray(meta.milestones) ? meta.milestones : [];
+  const dependsOn = Array.isArray(meta.dependsOn) ? meta.dependsOn : [];
+  const progress = Math.max(0, Math.min(100, Number(meta.progress ?? 0)));
+
+  const handleAddMilestone = () => {
+    if (!newMilestoneTitle.trim() || !newMilestoneDate) return;
+    const nextItem: ProjectMilestone = {
+      id: `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      title: newMilestoneTitle.trim(),
+      date: newMilestoneDate,
+      done: false,
+    };
+    onChangeMeta({
+      milestones: [...milestones, nextItem].sort((a, b) =>
+        a.date.localeCompare(b.date)
+      ),
+    });
+    setNewMilestoneTitle('');
+    setNewMilestoneDate('');
+  };
+
+  const handleToggleMilestone = (id: string) => {
+    onChangeMeta({
+      milestones: milestones.map((m) =>
+        m.id === id ? { ...m, done: !m.done } : m
+      ),
+    });
+  };
+
+  const handleRemoveMilestone = (id: string) => {
+    onChangeMeta({ milestones: milestones.filter((m) => m.id !== id) });
+  };
+
+  const handleToggleDependency = (projId: string) => {
+    if (!projId) return;
+    const next = dependsOn.includes(projId)
+      ? dependsOn.filter((id) => id !== projId)
+      : [...dependsOn, projId];
+    onChangeMeta({ dependsOn: next });
+  };
 
   const handleAddTag = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key !== 'Enter') return;
@@ -141,8 +206,56 @@ export function NoteMetaHeader({
         </div>
       )}
 
-      {/* 核心屬性列（死線、交付成果、隸屬領域、來源網址） */}
+      {/* 核心屬性列（狀態、優先級、起訖日、交付成果、隸屬領域、來源網址） */}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-stone-500">
+        {file.bucket === 'projects' && (
+          <>
+            <label className="flex items-center gap-1">
+              <span>狀態:</span>
+              <select
+                value={meta.status ?? 'active'}
+                onChange={(e) =>
+                  onChangeMeta({ status: e.target.value as ProjectStatus })
+                }
+                className="border border-stone-200 rounded px-1.5 py-0.5 text-xs text-stone-700 bg-white"
+              >
+                {PROJECT_STATUS_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="flex items-center gap-1">
+              <span>優先級:</span>
+              <select
+                value={meta.priority ?? 'medium'}
+                onChange={(e) =>
+                  onChangeMeta({ priority: e.target.value as ProjectPriority })
+                }
+                className="border border-stone-200 rounded px-1.5 py-0.5 text-xs text-stone-700 bg-white"
+              >
+                {PROJECT_PRIORITY_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="flex items-center gap-1">
+              <span>起始:</span>
+              <input
+                type="date"
+                value={meta.startDate ?? ''}
+                onChange={(e) => onChangeMeta({ startDate: e.target.value })}
+                className="border border-stone-200 rounded px-1.5 py-0.5 text-xs text-stone-700"
+              />
+            </label>
+          </>
+        )}
+
         {(file.bucket === 'projects' || meta.deadline) && (
           <label className="flex items-center gap-1">
             <span>死線:</span>
@@ -249,6 +362,167 @@ export function NoteMetaHeader({
           className="text-[11px] border border-dashed border-stone-300 rounded-full px-2 py-0.5 w-28 focus:outline-none focus:border-amber-600"
         />
       </div>
+
+      {/* 專案進度條、前置相依與里程碑管理 */}
+      {file.bucket === 'projects' && (
+        <div className="px-3 py-2 rounded-lg bg-stone-50 border border-stone-200 space-y-2 text-xs">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex items-center gap-2 flex-1 min-w-[200px]">
+              <span className="text-stone-600 font-medium shrink-0">
+                進度 {progress}%
+              </span>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                step={5}
+                disabled={Boolean(meta.autoProgress)}
+                value={progress}
+                onChange={(e) =>
+                  onChangeMeta({ progress: Number(e.target.value) })
+                }
+                className="flex-1 accent-amber-600 cursor-pointer disabled:opacity-50"
+              />
+              <label
+                className="inline-flex items-center gap-1 text-[11px] text-stone-500 shrink-0 cursor-pointer"
+                title="開啟後將自動依右側綁定的 Google Tasks 完成比例計算進度"
+              >
+                <input
+                  type="checkbox"
+                  checked={Boolean(meta.autoProgress)}
+                  onChange={(e) =>
+                    onChangeMeta({ autoProgress: e.target.checked })
+                  }
+                  className="rounded border-stone-300"
+                />
+                連動任務進度
+              </label>
+            </div>
+
+            {otherProjects.length > 0 && (
+              <div className="flex items-center gap-1.5">
+                <GitBranch className="w-3.5 h-3.5 text-stone-400" />
+                <select
+                  value=""
+                  onChange={(e) => handleToggleDependency(e.target.value)}
+                  className="border border-stone-200 rounded px-1.5 py-0.5 text-[11px] bg-white text-stone-700 max-w-[150px]"
+                >
+                  <option value="">+ 設定前置相依專案</option>
+                  {otherProjects.map((proj) => (
+                    <option key={proj.id} value={proj.id}>
+                      {dependsOn.includes(proj.id) ? '✓ ' : ''}
+                      {stripFileExtension(proj.name)}
+                    </option>
+                  ))}
+                </select>
+                {dependsOn.map((depId) => {
+                  const dep = allFiles.find((f) => f.id === depId);
+                  if (!dep) return null;
+                  return (
+                    <span
+                      key={depId}
+                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-[10px] text-amber-900"
+                    >
+                      等：{stripFileExtension(dep.name)}
+                      <button
+                        type="button"
+                        onClick={() => handleToggleDependency(depId)}
+                        className="hover:text-red-600 cursor-pointer"
+                      >
+                        <X className="w-2.5 h-2.5" />
+                      </button>
+                    </span>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* 里程碑摺疊區 */}
+          <div>
+            <button
+              type="button"
+              onClick={() => setShowMilestones((prev) => !prev)}
+              className="inline-flex items-center gap-1 text-[11px] font-semibold text-stone-700 hover:text-amber-800 cursor-pointer"
+            >
+              {showMilestones ? (
+                <ChevronDown className="w-3.5 h-3.5" />
+              ) : (
+                <ChevronRight className="w-3.5 h-3.5" />
+              )}
+              <Flag className="w-3 h-3 text-amber-700" />
+              專案里程碑（{milestones.filter((m) => m.done).length}/
+              {milestones.length}）
+            </button>
+
+            {showMilestones && (
+              <div className="mt-2 space-y-1.5 pl-1">
+                {milestones.map((m) => (
+                  <div
+                    key={m.id}
+                    className="flex items-center justify-between gap-2 bg-white border border-stone-200 rounded px-2 py-1"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => handleToggleMilestone(m.id)}
+                      className="flex items-center gap-1.5 text-left min-w-0 flex-1 cursor-pointer"
+                    >
+                      {m.done ? (
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      ) : (
+                        <Circle className="w-3.5 h-3.5 text-stone-400 shrink-0" />
+                      )}
+                      <span
+                        className={`truncate ${
+                          m.done ? 'line-through text-stone-400' : 'text-stone-800'
+                        }`}
+                      >
+                        {m.title}
+                      </span>
+                    </button>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="text-[10px] text-stone-400">
+                        {m.date}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveMilestone(m.id)}
+                        className="text-stone-400 hover:text-red-600 cursor-pointer"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    value={newMilestoneTitle}
+                    onChange={(e) => setNewMilestoneTitle(e.target.value)}
+                    placeholder="新增里程碑名稱..."
+                    className="flex-1 px-2 py-1 text-[11px] bg-white border border-stone-200 rounded focus:outline-none focus:border-amber-600"
+                  />
+                  <input
+                    type="date"
+                    value={newMilestoneDate}
+                    onChange={(e) => setNewMilestoneDate(e.target.value)}
+                    className="px-1.5 py-1 text-[11px] bg-white border border-stone-200 rounded"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleAddMilestone}
+                    disabled={!newMilestoneTitle.trim() || !newMilestoneDate}
+                    className="px-2 py-1 bg-stone-900 hover:bg-stone-800 disabled:bg-stone-300 text-white text-[11px] rounded cursor-pointer"
+                  >
+                    新增
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* 領域專屬：顯示隸屬此領域的進行中專案 + 衍生新專案 */}
       {file.bucket === 'areas' && (

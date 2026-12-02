@@ -13,13 +13,35 @@ export const PARA_BUCKETS: {
   { key: 'archives', label: '封存', folderName: '40_Archives', description: '已結案或暫停的歷史項目' },
 ];
 
+export type ProjectStatus =
+  | 'planning'
+  | 'active'
+  | 'blocked'
+  | 'on_hold'
+  | 'done';
+
+export type ProjectPriority = 'high' | 'medium' | 'low';
+
+export interface ProjectMilestone {
+  id: string;
+  title: string;
+  date: string;
+  done: boolean;
+}
+
 export interface ParaNoteMeta {
-  status?: 'active' | 'on_hold' | 'done';
+  status?: ProjectStatus;
+  priority?: ProjectPriority;
+  startDate?: string;
   deadline?: string;
+  progress?: number;
+  autoProgress?: boolean;
   deliverable?: string;
   area?: string;
   sourceUrl?: string;
   lastReviewedAt?: string;
+  milestones?: ProjectMilestone[];
+  dependsOn?: string[];
   taskListId?: string;
   calendarEventId?: string;
   tags?: string[];

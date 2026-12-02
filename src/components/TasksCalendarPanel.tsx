@@ -25,6 +25,7 @@ interface TasksCalendarPanelProps {
   activeFile: ParaDriveFile | null;
   meta: ParaNoteMeta;
   onUpdateMeta: (patch: Partial<ParaNoteMeta>) => Promise<void>;
+  onTasksProgressChange?: (completed: number, total: number) => void;
   onAuthError: (err: unknown) => void;
 }
 
@@ -34,6 +35,7 @@ export function TasksCalendarPanel({
   activeFile,
   meta,
   onUpdateMeta,
+  onTasksProgressChange,
   onAuthError,
 }: TasksCalendarPanelProps) {
   const [taskLists, setTaskLists] = useState<GoogleTaskList[]>([]);
@@ -89,7 +91,13 @@ export function TasksCalendarPanel({
     tasksApi
       .listTasks(token, selectedListId)
       .then((items) => {
-        if (!cancelled) setTasks(items);
+        if (!cancelled) {
+          setTasks(items);
+          if (meta.taskListId === selectedListId && onTasksProgressChange) {
+            const doneCount = items.filter((t) => t.status === 'completed').length;
+            onTasksProgressChange(doneCount, items.length);
+          }
+        }
       })
       .catch(onAuthError)
       .finally(() => {
@@ -134,13 +142,16 @@ export function TasksCalendarPanel({
   const handleToggleTask = async (task: GoogleTaskItem) => {
     if (!selectedListId) return;
     const nextCompleted = task.status !== 'completed';
-    setTasks((prev) =>
-      prev.map((t) =>
-        t.id === task.id
-          ? { ...t, status: nextCompleted ? 'completed' : 'needsAction' }
-          : t
-      )
+    const nextTasks = tasks.map((t) =>
+      t.id === task.id
+        ? { ...t, status: (nextCompleted ? 'completed' : 'needsAction') as GoogleTaskItem['status'] }
+        : t
     );
+    setTasks(nextTasks);
+    if (meta.taskListId === selectedListId && onTasksProgressChange) {
+      const doneCount = nextTasks.filter((t) => t.status === 'completed').length;
+      onTasksProgressChange(doneCount, nextTasks.length);
+    }
     try {
       await tasksApi.toggleTaskStatus(
         token,
