@@ -1,0 +1,245 @@
+import {
+  PARA_BUCKETS,
+  type ParaBucket,
+  type ParaDriveFile,
+  type ParaFolderMap,
+} from '../types/para';
+import { googleFetch } from './googleAuth';
+
+const DRIVE_API = 'https://www.googleapis.com/drive/v3';
+const DRIVE_UPLOAD_API = 'https://www.googleapis.com/upload/drive/v3';
+const ROOT_FOLDER_NAME = 'PARA_System';
+const FOLDER_MIME = 'application/vnd.google-apps.folder';
+
+async function findFolderByName(
+  token: string,
+  name: string,
+  parentId?: string
+): Promise<string | null> {
+  const parentFilter = parentId ? `'${parentId}' in parents` : `'root' in parents`;
+  const q = encodeURIComponent(
+    `name = '${name}' and mimeType = '${FOLDER_MIME}' and ${parentFilter} and trashed = false`
+  );
+  const res = await googleFetch(
+    `${DRIVE_API}/files?q=${q}&fields=files(id,name)&spaces=drive`,
+    token
+  );
+  if (!res.ok) {
+    throw new Error(`查詢資料夾失敗 (${res.status})`);
+  }
+  const data = (await res.json()) as { files?: { id: string; name: string }[] };
+  return data.files?.[0]?.id ?? null;
+}
+
+async function createFolder(
+  token: string,
+  name: string,
+  parentId?: string
+): Promise<string> {
+  const body: Record<string, unknown> = {
+    name,
+    mimeType: FOLDER_MIME,
+  };
+  if (parentId) {
+    body.parents = [parentId];
+  }
+
+  const res = await googleFetch(`${DRIVE_API}/files`, token, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    throw new Error(`建立資料夾 ${name} 失敗 (${res.status})`);
+  }
+  const data = (await res.json()) as { id: string };
+  return data.id;
+}
+
+export async function ensureParaFolders(token: string): Promise<ParaFolderMap> {
+  let rootId = await findFolderByName(token, ROOT_FOLDER_NAME);
+  if (!rootId) {
+    rootId = await createFolder(token, ROOT_FOLDER_NAME);
+  }
+
+  const folderEntries = await Promise.all(
+    PARA_BUCKETS.map(async (b) => {
+      let id = await findFolderByName(token, b.folderName, rootId);
+      if (!id) {
+        id = await createFolder(token, b.folderName, rootId);
+      }
+      return [b.key, id] as const;
+    })
+  );
+
+  const folders = Object.fromEntries(folderEntries) as Record<ParaBucket, string>;
+  return { rootId, folders };
+}
+
+export async function listBucketFiles(
+  token: string,
+  folderId: string,
+  bucket: ParaBucket
+): Promise<ParaDriveFile[]> {
+  const q = encodeURIComponent(
+    `'${folderId}' in parents and mimeType != '${FOLDER_MIME}' and trashed = false`
+  );
+  const fields = encodeURIComponent(
+    'files(id,name,mimeType,modifiedTime,webViewLink)'
+  );
+  const res = await googleFetch(
+    `${DRIVE_API}/files?q=${q}&fields=${fields}&orderBy=modifiedTime desc&pageSize=100`,
+    token
+  );
+  if (!res.ok) {
+    throw new Error(`讀取資料夾檔案失敗 (${res.status})`);
+  }
+  const data = (await res.json()) as {
+    files?: {
+      id: string;
+      name: string;
+      mimeType: string;
+      modifiedTime?: string;
+      webViewLink?: string;
+    }[];
+  };
+
+  return (data.files ?? []).map((f) => ({
+    ...f,
+    bucket,
+    isMarkdown:
+      f.name.toLowerCase().endsWith('.md') ||
+      f.mimeType === 'text/markdown' ||
+      f.mimeType === 'text/plain',
+  }));
+}
+
+export async function readMarkdownFile(
+  token: string,
+  fileId: string
+): Promise<string> {
+  const res = await googleFetch(`${DRIVE_API}/files/${fileId}?alt=media`, token);
+  if (!res.ok) {
+    throw new Error(`讀取筆記內容失敗 (${res.status})`);
+  }
+  return res.text();
+}
+
+export async function createMarkdownFile(
+  token: string,
+  folderId: string,
+  fileName: string,
+  content: string
+): Promise<ParaDriveFile & { bucket: ParaBucket }> {
+  const normalizedName = fileName.endsWith('.md') ? fileName : `${fileName}.md`;
+  const metadata = {
+    name: normalizedName,
+    parents: [folderId],
+    mimeType: 'text/markdown',
+  };
+
+  const boundary = 'para_boundary_' + Math.random().toString(36).slice(2);
+  const multipartBody =
+    `--${boundary}\r\n` +
+    `Content-Type: application/json; charset=UTF-8\r\n\r\n` +
+    `${JSON.stringify(metadata)}\r\n` +
+    `--${boundary}\r\n` +
+    `Content-Type: text/markdown; charset=UTF-8\r\n\r\n` +
+    `${content}\r\n` +
+    `--${boundary}--`;
+
+  const res = await googleFetch(
+    `${DRIVE_UPLOAD_API}/files?uploadType=multipart&fields=id,name,mimeType,modifiedTime,webViewLink`,
+    token,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': `multipart/related; boundary=${boundary}`,
+      },
+      body: multipartBody,
+    }
+  );
+
+  if (!res.ok) {
+    throw new Error(`建立筆記失敗 (${res.status})`);
+  }
+
+  const created = (await res.json()) as {
+    id: string;
+    name: string;
+    mimeType: string;
+    modifiedTime?: string;
+    webViewLink?: string;
+  };
+
+  return {
+    ...created,
+    bucket: 'inbox',
+    isMarkdown: true,
+  };
+}
+
+export async function updateMarkdownFile(
+  token: string,
+  fileId: string,
+  content: string
+): Promise<void> {
+  const res = await googleFetch(
+    `${DRIVE_UPLOAD_API}/files/${fileId}?uploadType=media`,
+    token,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'text/markdown; charset=UTF-8' },
+      body: content,
+    }
+  );
+  if (!res.ok) {
+    throw new Error(`儲存筆記失敗 (${res.status})`);
+  }
+}
+
+export async function moveDriveFile(
+  token: string,
+  fileId: string,
+  fromFolderId: string,
+  toFolderId: string
+): Promise<void> {
+  const res = await googleFetch(
+    `${DRIVE_API}/files/${fileId}?addParents=${toFolderId}&removeParents=${fromFolderId}&fields=id,parents`,
+    token,
+    { method: 'PATCH' }
+  );
+  if (!res.ok) {
+    throw new Error(`移動檔案失敗 (${res.status})`);
+  }
+}
+
+export async function renameDriveFile(
+  token: string,
+  fileId: string,
+  newName: string
+): Promise<void> {
+  const normalizedName = newName.endsWith('.md') ? newName : `${newName}.md`;
+  const res = await googleFetch(`${DRIVE_API}/files/${fileId}`, token, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: normalizedName }),
+  });
+  if (!res.ok) {
+    throw new Error(`重新命名失敗 (${res.status})`);
+  }
+}
+
+export async function trashDriveFile(
+  token: string,
+  fileId: string
+): Promise<void> {
+  const res = await googleFetch(`${DRIVE_API}/files/${fileId}`, token, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ trashed: true }),
+  });
+  if (!res.ok) {
+    throw new Error(`刪除檔案失敗 (${res.status})`);
+  }
+}

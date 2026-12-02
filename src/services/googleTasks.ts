@@ -1,0 +1,109 @@
+import type { GoogleTaskItem, GoogleTaskList } from '../types/para';
+import { googleFetch } from './googleAuth';
+
+const TASKS_API = 'https://tasks.googleapis.com/tasks/v1';
+
+export async function listTaskLists(token: string): Promise<GoogleTaskList[]> {
+  const res = await googleFetch(`${TASKS_API}/users/@me/lists?maxResults=100`, token);
+  if (!res.ok) {
+    throw new Error(`讀取任務清單失敗 (${res.status})`);
+  }
+  const data = (await res.json()) as { items?: GoogleTaskList[] };
+  return data.items ?? [];
+}
+
+export async function createTaskList(
+  token: string,
+  title: string
+): Promise<GoogleTaskList> {
+  const res = await googleFetch(`${TASKS_API}/users/@me/lists`, token, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title }),
+  });
+  if (!res.ok) {
+    throw new Error(`建立任務清單失敗 (${res.status})`);
+  }
+  return (await res.json()) as GoogleTaskList;
+}
+
+export async function listTasks(
+  token: string,
+  taskListId: string
+): Promise<GoogleTaskItem[]> {
+  const res = await googleFetch(
+    `${TASKS_API}/lists/${encodeURIComponent(taskListId)}/tasks?showCompleted=true&showHidden=false&maxResults=100`,
+    token
+  );
+  if (!res.ok) {
+    throw new Error(`讀取待辦事項失敗 (${res.status})`);
+  }
+  const data = (await res.json()) as { items?: GoogleTaskItem[] };
+  return data.items ?? [];
+}
+
+export async function createTask(
+  token: string,
+  taskListId: string,
+  title: string,
+  dueDate?: string
+): Promise<GoogleTaskItem> {
+  const payload: Record<string, string> = { title };
+  if (dueDate) {
+    payload.due = new Date(`${dueDate}T00:00:00.000Z`).toISOString();
+  }
+
+  const res = await googleFetch(
+    `${TASKS_API}/lists/${encodeURIComponent(taskListId)}/tasks`,
+    token,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }
+  );
+  if (!res.ok) {
+    throw new Error(`新增待辦事項失敗 (${res.status})`);
+  }
+  return (await res.json()) as GoogleTaskItem;
+}
+
+export async function toggleTaskStatus(
+  token: string,
+  taskListId: string,
+  taskId: string,
+  completed: boolean
+): Promise<GoogleTaskItem> {
+  const payload = completed
+    ? { status: 'completed', completed: new Date().toISOString() }
+    : { status: 'needsAction', completed: null };
+
+  const res = await googleFetch(
+    `${TASKS_API}/lists/${encodeURIComponent(taskListId)}/tasks/${encodeURIComponent(taskId)}`,
+    token,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }
+  );
+  if (!res.ok) {
+    throw new Error(`更新任務狀態失敗 (${res.status})`);
+  }
+  return (await res.json()) as GoogleTaskItem;
+}
+
+export async function deleteTask(
+  token: string,
+  taskListId: string,
+  taskId: string
+): Promise<void> {
+  const res = await googleFetch(
+    `${TASKS_API}/lists/${encodeURIComponent(taskListId)}/tasks/${encodeURIComponent(taskId)}`,
+    token,
+    { method: 'DELETE' }
+  );
+  if (!res.ok) {
+    throw new Error(`刪除任務失敗 (${res.status})`);
+  }
+}
