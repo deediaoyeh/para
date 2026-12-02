@@ -31,9 +31,9 @@ export function LoginScreen({
             <FolderKanban className="w-5 h-5" />
           </div>
           <div>
-            <h1 className="text-xl font-bold text-stone-900">PARA Workspace</h1>
+            <h1 className="text-xl font-bold text-stone-900">PARA 個人工作空間</h1>
             <p className="text-xs text-stone-500">
-              Google Drive 筆記流 × Tasks &amp; Calendar
+              Google 雲端硬碟筆記流 × 任務與行事曆整合
             </p>
           </div>
         </div>
@@ -42,7 +42,7 @@ export function LoginScreen({
           {showConfig ? (
             <div>
               <label className="block text-xs font-medium text-stone-700 mb-1.5">
-                Google OAuth Client ID
+                Google 授權用戶端編號（Client ID）
               </label>
               <div className="relative">
                 <KeyRound className="w-4 h-4 text-stone-400 absolute left-3 top-2.5" />
@@ -50,13 +50,13 @@ export function LoginScreen({
                   type="text"
                   value={clientId}
                   onChange={(e) => setClientId(e.target.value)}
-                  placeholder="xxxxxx.apps.googleusercontent.com"
+                  placeholder="請輸入 Google OAuth 用戶端編號"
                   className="w-full pl-9 pr-3 py-2 text-sm border border-stone-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-500/40 focus:border-amber-600"
                   required
                 />
               </div>
               <p className="text-[11px] text-stone-500 mt-1.5 leading-relaxed">
-                金鑰僅存於瀏覽器 localStorage；請確認 GCP OAuth 已授權目前網址（
+                設定僅儲存在你的瀏覽器本機空間；請確認 Google Cloud 已授權目前網址（
                 <code className="bg-stone-100 px-1 rounded">
                   {window.location.origin}
                 </code>
@@ -66,7 +66,7 @@ export function LoginScreen({
           ) : (
             <div className="flex items-center justify-between bg-stone-50 border border-stone-200 rounded-lg px-3 py-2 text-xs text-stone-600">
               <span className="truncate max-w-[240px]">
-                Client ID：{clientId}
+                已設定授權編號：{clientId}
               </span>
               <button
                 type="button"
@@ -97,9 +97,9 @@ export function LoginScreen({
         <div className="mt-6 pt-5 border-t border-stone-100 flex items-start gap-2 text-[11px] text-stone-500">
           <ShieldCheck className="w-4 h-4 text-stone-400 shrink-0 mt-0.5" />
           <span>
-            純靜態無後端架構：所有筆記直接讀寫你的 Google Drive
+            純靜態無後端架構：所有筆記直接讀寫你的 Google 雲端硬碟
             <code className="mx-1 bg-stone-100 px-1 rounded">PARA_System</code>
-            資料夾，不經過任何第三方伺服器。
+            資料夾，資料完全自主、不經過任何第三方伺服器。
           </span>
         </div>
       </div>

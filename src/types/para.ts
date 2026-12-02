@@ -6,11 +6,11 @@ export const PARA_BUCKETS: {
   folderName: string;
   description: string;
 }[] = [
-  { key: 'inbox', label: 'Inbox', folderName: '00_Inbox', description: '快速收集箱' },
-  { key: 'projects', label: 'Projects', folderName: '10_Projects', description: '有明確截止日的進行中專案' },
-  { key: 'areas', label: 'Areas', folderName: '20_Areas', description: '需長期維持標準的責任領域' },
-  { key: 'resources', label: 'Resources', folderName: '30_Resources', description: '主題參考資料與知識庫' },
-  { key: 'archives', label: 'Archives', folderName: '40_Archives', description: '已結案或封存項目' },
+  { key: 'inbox', label: '收集箱', folderName: '00_Inbox', description: '臨時靈感與未分類資訊' },
+  { key: 'projects', label: '專案', folderName: '10_Projects', description: '有明確截止日與交付成果' },
+  { key: 'areas', label: '領域', folderName: '20_Areas', description: '長期維持標準的責任範疇' },
+  { key: 'resources', label: '資源', folderName: '30_Resources', description: '主題參考資料與知識庫' },
+  { key: 'archives', label: '封存', folderName: '40_Archives', description: '已結案或暫停的歷史項目' },
 ];
 
 export interface ParaNoteMeta {

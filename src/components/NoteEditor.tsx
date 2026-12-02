@@ -65,7 +65,7 @@ export function NoteEditor({
             {file.name}
           </h2>
           <p className="text-xs text-stone-500">
-            此檔案為 Google Drive 原生格式或二進位附件（{file.mimeType}）
+            此檔案為 Google 雲端硬碟原生格式或附件檔案（{file.mimeType}）
           </p>
           <div className="flex items-center justify-center gap-3">
             {file.webViewLink && (
@@ -76,7 +76,7 @@ export function NoteEditor({
                 className="inline-flex items-center gap-1.5 px-4 py-2 bg-stone-900 text-white text-xs font-medium rounded-lg hover:bg-stone-800"
               >
                 <ExternalLink className="w-3.5 h-3.5" />
-                在 Google Drive 開啟
+                在 Google 雲端硬碟開啟
               </a>
             )}
             <button
@@ -145,7 +145,7 @@ export function NoteEditor({
             <button
               onClick={() => void onMoveBucket('archives')}
               className="p-1.5 border border-stone-200 rounded-lg text-stone-600 hover:bg-stone-100 cursor-pointer"
-              title="一鍵封存至 Archives"
+              title="一鍵移至封存區"
             >
               <Archive className="w-3.5 h-3.5" />
             </button>
@@ -204,7 +204,7 @@ export function NoteEditor({
           <button
             onClick={() => void onTrash()}
             className="p-1.5 text-stone-400 hover:text-red-600 rounded-lg hover:bg-red-50 cursor-pointer"
-            title="移至 Google Drive 垃圾桶"
+            title="移至雲端硬碟垃圾桶"
           >
             <Trash2 className="w-3.5 h-3.5" />
           </button>
@@ -217,7 +217,7 @@ export function NoteEditor({
           <textarea
             value={body}
             onChange={(e) => onChangeBody(e.target.value)}
-            placeholder="開始撰寫 Markdown 筆記..."
+            placeholder="開始撰寫筆記（支援 Markdown 語法）..."
             className={`h-full resize-none p-6 text-sm leading-relaxed text-stone-800 focus:outline-none font-mono ${
               viewMode === 'split'
                 ? 'w-1/2 border-r border-stone-200'

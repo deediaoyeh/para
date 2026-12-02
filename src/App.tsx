@@ -254,7 +254,7 @@ export function App() {
 
   const handleTrashActiveFile = async () => {
     if (!token || !activeFile) return;
-    if (!window.confirm(`確定將「${activeFile.name}」移至 Google Drive 垃圾桶？`)) {
+    if (!window.confirm(`確定將「${activeFile.name}」移至雲端硬碟垃圾桶？`)) {
       return;
     }
     try {
@@ -309,13 +309,13 @@ export function App() {
         <nav className="w-56 bg-stone-100/80 border-r border-stone-200 flex flex-col shrink-0">
           <div className="p-3.5 border-b border-stone-200/80 flex items-center justify-between">
             <span className="font-bold text-sm text-stone-900 tracking-tight">
-              PARA Workspace
+              PARA 工作空間
             </span>
             <button
               onClick={() => void loadWorkspace(token)}
               disabled={isSyncingDrive}
               className="p-1 text-stone-500 hover:text-stone-800 rounded cursor-pointer"
-              title="重新同步 Google Drive"
+              title="重新同步雲端硬碟"
             >
               <RefreshCw
                 className={`w-3.5 h-3.5 ${isSyncingDrive ? 'animate-spin' : ''}`}
@@ -382,7 +382,7 @@ export function App() {
             <button
               onClick={() => setShowRightPanel((prev) => !prev)}
               className="p-1.5 text-stone-500 hover:text-stone-800 rounded cursor-pointer"
-              title="切換 Tasks 與 Calendar 面板"
+              title="切換待辦任務與行事曆面板"
             >
               {showRightPanel ? (
                 <PanelRightClose className="w-4 h-4" />

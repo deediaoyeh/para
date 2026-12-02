@@ -72,7 +72,7 @@ export function QuickCaptureModal({
                 void handleCreate();
               }
             }}
-            placeholder="搜尋筆記標題，或直接輸入靈感快速存入 Inbox..."
+            placeholder="搜尋筆記標題，或直接輸入靈感快速存入收集箱..."
             className="w-full text-sm text-stone-900 placeholder:text-stone-400 focus:outline-none"
           />
           <button
@@ -91,7 +91,7 @@ export function QuickCaptureModal({
           >
             <FilePlus className="w-4 h-4 text-amber-700 shrink-0" />
             <span>
-              {isCreating ? '建立中...' : `快速存入 Inbox：「${trimmed}」`}
+              {isCreating ? '建立中...' : `快速存入收集箱：「${trimmed}」`}
             </span>
           </button>
         )}
@@ -99,7 +99,7 @@ export function QuickCaptureModal({
         <div className="max-h-72 overflow-y-auto divide-y divide-stone-100">
           {filtered.length === 0 ? (
             <div className="px-4 py-6 text-center text-xs text-stone-400">
-              找不到符合的筆記{trimmed ? '，按 Enter 可直接建立至 Inbox' : ''}
+              找不到符合的筆記{trimmed ? '，按 Enter 可直接建立至收集箱' : ''}
             </div>
           ) : (
             filtered.map((file) => {
@@ -135,9 +135,9 @@ export function QuickCaptureModal({
               onChange={(e) => setIncludeArchives(e.target.checked)}
               className="rounded border-stone-300"
             />
-            包含封存區（Archives）
+            包含封存區
           </label>
-          <span>Esc 關閉</span>
+          <span>按 Esc 關閉</span>
         </div>
       </div>
     </div>

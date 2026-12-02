@@ -209,15 +209,15 @@ export function TasksCalendarPanel({
       {/* Tasks Section */}
       <div className="p-4 border-b border-stone-200 flex-1 flex flex-col min-h-0">
         <div className="flex items-center justify-between mb-3">
-          <div className="flex items-center gap-1.5 text-xs font-semibold text-stone-700 uppercase tracking-wider">
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-stone-700">
             <ListTodo className="w-4 h-4 text-amber-700" />
-            Google Tasks
+            待辦任務清單
           </div>
           {activeFile && !meta.taskListId && (
             <button
               onClick={() => void handleBindProjectList()}
               className="text-[11px] text-amber-700 hover:underline font-medium cursor-pointer"
-              title="為目前筆記建立專屬的 Google Tasks 清單"
+              title="為目前筆記建立專屬的 Google 待辦任務清單"
             >
               + 綁定專案清單
             </button>
@@ -320,9 +320,9 @@ export function TasksCalendarPanel({
       {/* Calendar Section */}
       <div className="p-4 bg-stone-50/70 max-h-64 flex flex-col">
         <div className="flex items-center justify-between mb-2.5">
-          <div className="flex items-center gap-1.5 text-xs font-semibold text-stone-700 uppercase tracking-wider">
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-stone-700">
             <Calendar className="w-4 h-4 text-amber-700" />
-            Google Calendar
+            行事曆排程
           </div>
           {activeFile && (
             <button
@@ -332,7 +332,7 @@ export function TasksCalendarPanel({
               title="於下個整點排入 1 小時專注時間塊"
             >
               <Clock className="w-3 h-3" />
-              排 1h 專注
+              排 1 小時專注
             </button>
           )}
         </div>
