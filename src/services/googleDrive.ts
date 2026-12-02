@@ -413,3 +413,15 @@ export async function trashDriveFile(
     throw new Error(`刪除檔案失敗 (${res.status})`);
   }
 }
+
+export async function deleteDriveFilePermanently(
+  token: string,
+  fileId: string
+): Promise<void> {
+  const res = await googleFetch(`${DRIVE_API}/files/${fileId}`, token, {
+    method: 'DELETE',
+  });
+  if (!res.ok && res.status !== 404) {
+    throw new Error(`永久刪除雲端檔案失敗 (${res.status})`);
+  }
+}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Archive,
   Bold,
@@ -8,6 +8,7 @@ import {
   FolderInput,
   Heading1,
   Heading2,
+  Image as ImageIcon,
   ImagePlus,
   Italic,
   Link2,
@@ -21,6 +22,7 @@ import {
   Strikethrough,
   Trash2,
   Underline,
+  X,
 } from 'lucide-react';
 import {
   PARA_BUCKETS,
@@ -29,9 +31,14 @@ import {
   type ParaNoteMeta,
 } from '../types/para';
 import {
+  deleteDriveFilePermanently,
   fetchDriveFileBlobUrl,
   uploadAttachmentFile,
 } from '../services/googleDrive';
+import {
+  extractDriveAttachmentsFromHtml,
+  removeDriveAttachmentFromHtml,
+} from '../utils/htmlAttachments';
 
 interface HtmlInboxEditorProps {
   token: string;
@@ -43,7 +50,7 @@ interface HtmlInboxEditorProps {
   isSaving: boolean;
   onChangeHtml: (nextHtml: string) => void;
   onChangeMeta: (patch: Partial<ParaNoteMeta>) => void;
-  onSave: () => Promise<void>;
+  onSave: (overrideHtml?: string) => Promise<void>;
   onMoveBucket: (target: ParaBucket) => Promise<void>;
   onTrash: () => Promise<void>;
   onError: (err: unknown) => void;
@@ -106,7 +113,49 @@ export function HtmlInboxEditor({
 
   const [showSource, setShowSource] = useState(false);
   const [uploadingLabel, setUploadingLabel] = useState<string | null>(null);
+  const [deletingFileId, setDeletingFileId] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
+
+  const embeddedAttachments = useMemo(
+    () => extractDriveAttachmentsFromHtml(html),
+    [html]
+  );
+
+  const handleDeleteAttachment = useCallback(
+    async (fileId: string, label: string) => {
+      if (deletingFileId) return;
+      const confirmed = window.confirm(
+        `確定刪除「${label}」並永久清除 Google 雲端硬碟中的對應檔案？（此動作無法復原，可立即釋放雲端空間）`
+      );
+      if (!confirmed) return;
+
+      setDeletingFileId(fileId);
+      try {
+        await deleteDriveFilePermanently(token, fileId);
+
+        const cachedBlob = blobUrlCacheRef.current.get(fileId);
+        if (cachedBlob) {
+          URL.revokeObjectURL(cachedBlob);
+          blobUrlCacheRef.current.delete(fileId);
+        }
+
+        const currentHtml =
+          !showSource && editorRef.current
+            ? serializeCleanHtml(editorRef.current)
+            : html;
+        const nextHtml = removeDriveAttachmentFromHtml(currentHtml, fileId);
+
+        isInternalChangeRef.current = false;
+        onChangeHtml(nextHtml);
+        await onSave(nextHtml);
+      } catch (err) {
+        onError(err);
+      } finally {
+        setDeletingFileId(null);
+      }
+    },
+    [deletingFileId, token, showSource, html, onChangeHtml, onSave, onError]
+  );
 
   // 將編輯器中帶有 data-drive-file-id 的圖片載入成授權後的 Blob URL，確保私有雲端圖片不破圖
   const hydrateDriveImages = useCallback(async () => {
@@ -210,31 +259,34 @@ export function HtmlInboxEditor({
         if (uploaded.mimeType.startsWith('image/')) {
           const localBlobUrl = URL.createObjectURL(item);
           blobUrlCacheRef.current.set(uploaded.id, localBlobUrl);
+          const deleteBtn = `<button type="button" class="drive-delete-btn" data-delete-drive-id="${uploaded.id}" data-delete-drive-label="${safeName}" contenteditable="false">刪除雲端檔</button>`;
           visualSnippets.push(
             `<figure data-drive-file-id="${uploaded.id}">` +
               `<img src="${localBlobUrl}" data-drive-file-id="${uploaded.id}" alt="${safeName}" />` +
-              `<figcaption>${safeName}（${sizeLabel}）· <a href="${safeLink}" target="_blank" rel="noreferrer">雲端原檔</a></figcaption>` +
+              `<figcaption>${safeName}（${sizeLabel}）· <a href="${safeLink}" target="_blank" rel="noreferrer">雲端原檔</a>${deleteBtn}</figcaption>` +
               `</figure>`
           );
           sourceSnippets.push(
-            `<figure data-drive-file-id="${uploaded.id}"><img src="https://drive.google.com/uc?export=view&id=${uploaded.id}" data-drive-file-id="${uploaded.id}" alt="${safeName}" /><figcaption>${safeName}（${sizeLabel}）· <a href="${safeLink}" target="_blank" rel="noreferrer">雲端原檔</a></figcaption></figure>`
+            `<figure data-drive-file-id="${uploaded.id}"><img src="https://drive.google.com/uc?export=view&id=${uploaded.id}" data-drive-file-id="${uploaded.id}" alt="${safeName}" /><figcaption>${safeName}（${sizeLabel}）· <a href="${safeLink}" target="_blank" rel="noreferrer">雲端原檔</a>${deleteBtn}</figcaption></figure>`
           );
         } else if (uploaded.mimeType.startsWith('video/')) {
           const previewUrl = `https://drive.google.com/file/d/${uploaded.id}/preview`;
+          const deleteBtn = `<button type="button" class="drive-delete-btn" data-delete-drive-id="${uploaded.id}" data-delete-drive-label="${safeName}" contenteditable="false">刪除雲端檔</button>`;
           const snippet =
             `<div class="drive-video-card" data-drive-video-id="${uploaded.id}" contenteditable="false">` +
             `<iframe class="drive-video-frame" src="${previewUrl}" allow="autoplay; fullscreen" allowfullscreen></iframe>` +
             `<div class="drive-video-meta">` +
             `<span>🎬 ${safeName}（${sizeLabel}）</span>` +
-            `<a href="${safeLink}" target="_blank" rel="noreferrer">在雲端硬碟開啟影片</a>` +
+            `<div><a href="${safeLink}" target="_blank" rel="noreferrer">在雲端硬碟開啟影片</a>${deleteBtn}</div>` +
             `</div></div>`;
           visualSnippets.push(snippet);
           sourceSnippets.push(snippet);
         } else {
+          const deleteBtn = `<button type="button" class="drive-delete-btn" data-delete-drive-id="${uploaded.id}" data-delete-drive-label="${safeName}" contenteditable="false">刪除雲端檔</button>`;
           const snippet =
-            `<p><a class="drive-attachment-card" data-drive-attachment-id="${uploaded.id}" href="${safeLink}" target="_blank" rel="noreferrer" contenteditable="false">` +
+            `<p class="drive-attachment-row"><a class="drive-attachment-card" data-drive-attachment-id="${uploaded.id}" href="${safeLink}" target="_blank" rel="noreferrer" contenteditable="false">` +
             `📎 <span>${safeName}</span> <span style="color:#78716c;font-size:0.75rem;">（${sizeLabel}）</span>` +
-            `</a></p>`;
+            `</a>${deleteBtn}</p>`;
           visualSnippets.push(snippet);
           sourceSnippets.push(snippet);
         }
@@ -627,10 +679,70 @@ export function HtmlInboxEditor({
             suppressContentEditableWarning
             onInput={syncDomToParent}
             onPaste={(e) => void handlePaste(e)}
+            onClick={(e) => {
+              const target = e.target as HTMLElement | null;
+              const delBtn = target?.closest<HTMLElement>(
+                '[data-delete-drive-id]'
+              );
+              if (delBtn) {
+                e.preventDefault();
+                e.stopPropagation();
+                const id = delBtn.getAttribute('data-delete-drive-id');
+                const label =
+                  delBtn.getAttribute('data-delete-drive-label') || '此檔案';
+                if (id) {
+                  void handleDeleteAttachment(id, label);
+                }
+              }
+            }}
             className="html-editor-content min-h-full p-6 text-sm"
           />
         )}
       </div>
+
+      {/* 本篇雲端附件管理列（可一鍵刪除筆記項目並永久移除 Google 雲端硬碟對應檔案） */}
+      {embeddedAttachments.length > 0 && (
+        <div className="px-4 py-2.5 border-t border-stone-200 bg-stone-50/90">
+          <div className="text-[11px] font-medium text-stone-600 mb-1.5">
+            本篇雲端附件（{embeddedAttachments.length} 個 · 點擊 × 可同步永久刪除雲端硬碟原檔）
+          </div>
+          <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
+            {embeddedAttachments.map((att) => {
+              const isDeleting = deletingFileId === att.id;
+              return (
+                <div
+                  key={att.id}
+                  className="inline-flex items-center gap-1.5 bg-white border border-stone-200 rounded-md px-2 py-1 text-xs text-stone-700"
+                >
+                  {att.kind === 'image' ? (
+                    <ImageIcon className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                  ) : att.kind === 'video' ? (
+                    <Film className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                  ) : (
+                    <Paperclip className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                  )}
+                  <span className="max-w-[160px] truncate" title={att.label}>
+                    {att.label}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={Boolean(deletingFileId)}
+                    onClick={() => void handleDeleteAttachment(att.id, att.label)}
+                    className="p-0.5 text-stone-400 hover:text-red-600 hover:bg-red-50 rounded disabled:opacity-40 cursor-pointer"
+                    title="刪除並永久移除 Google 雲端硬碟檔案"
+                  >
+                    {isDeleting ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-red-600" />
+                    ) : (
+                      <X className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

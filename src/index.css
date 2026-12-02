@@ -43,3 +43,20 @@
 .html-editor-content .drive-video-meta { display: flex; align-items: center; justify-content: space-between; padding: 0.5rem 0.75rem; font-size: 0.75rem; color: #57534e; }
 .html-editor-content .drive-attachment-card { display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.5rem 0.85rem; margin: 0.5rem 0; border: 1px solid #e7e5e4; border-radius: 0.5rem; background: #fafaf9; font-size: 0.8125rem; color: #292524; text-decoration: none; }
 .html-editor-content .drive-attachment-card:hover { border-color: #d97706; background: #fffbeb; }
+.html-editor-content .drive-delete-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-left: 0.5rem;
+  padding: 0.125rem 0.45rem;
+  font-size: 0.7rem;
+  color: #dc2626;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  border-radius: 0.375rem;
+  cursor: pointer;
+}
+.html-editor-content .drive-delete-btn:hover {
+  background: #fee2e2;
+  border-color: #f87171;
+}

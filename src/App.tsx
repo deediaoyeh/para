@@ -31,6 +31,7 @@ import {
   serializeMarkdownWithFrontmatter,
 } from './utils/frontmatter';
 import { parseHtmlWithMeta, serializeHtmlWithMeta } from './utils/htmlMeta';
+import { extractDriveAttachmentsFromHtml } from './utils/htmlAttachments';
 import { LoginScreen } from './components/LoginScreen';
 import { NoteEditor } from './components/NoteEditor';
 import { HtmlInboxEditor } from './components/HtmlInboxEditor';
@@ -160,22 +161,23 @@ export function App() {
   };
 
   const saveCurrentNote = useCallback(
-    async (overrideMeta?: ParaNoteMeta) => {
+    async (overrideMeta?: ParaNoteMeta, overrideBody?: string) => {
       if (!token || !activeFile || (!activeFile.isMarkdown && !activeFile.isHtml)) {
         return;
       }
       setIsSaving(true);
       try {
+        const bodyToSave = overrideBody ?? noteBody;
         if (activeFile.isHtml) {
           const content = serializeHtmlWithMeta(
             overrideMeta ?? noteMeta,
-            noteBody
+            bodyToSave
           );
           await driveApi.updateHtmlFile(token, activeFile.id, content);
         } else {
           const content = serializeMarkdownWithFrontmatter(
             overrideMeta ?? noteMeta,
-            noteBody
+            bodyToSave
           );
           await driveApi.updateMarkdownFile(token, activeFile.id, content);
         }
@@ -274,10 +276,24 @@ export function App() {
 
   const handleTrashActiveFile = async () => {
     if (!token || !activeFile) return;
-    if (!window.confirm(`確定將「${activeFile.name}」移至雲端硬碟垃圾桶？`)) {
+    const attachments = activeFile.isHtml
+      ? extractDriveAttachmentsFromHtml(noteBody)
+      : [];
+    const confirmMsg =
+      attachments.length > 0
+        ? `確定刪除「${activeFile.name}」並同時永久清除此筆記內的 ${attachments.length} 個雲端硬碟附件嗎？`
+        : `確定將「${activeFile.name}」移至雲端硬碟垃圾桶？`;
+    if (!window.confirm(confirmMsg)) {
       return;
     }
     try {
+      if (attachments.length > 0) {
+        await Promise.all(
+          attachments.map((att) =>
+            driveApi.deleteDriveFilePermanently(token, att.id)
+          )
+        );
+      }
       await driveApi.trashDriveFile(token, activeFile.id);
       localStorage.removeItem(`para_draft_${activeFile.id}`);
       setFiles((prev) => prev.filter((f) => f.id !== activeFile.id));
@@ -493,7 +509,7 @@ export function App() {
               setNoteMeta((prev) => ({ ...prev, ...patch }));
               setIsDirty(true);
             }}
-            onSave={() => saveCurrentNote()}
+            onSave={(overrideHtml) => saveCurrentNote(undefined, overrideHtml)}
             onMoveBucket={handleMoveBucket}
             onTrash={handleTrashActiveFile}
             onError={handleApiError}
