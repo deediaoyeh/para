@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { FilePlus, Search, X } from 'lucide-react';
+import { FilePlus, Mic, MicOff, Search, X } from 'lucide-react';
 import { PARA_BUCKETS, type ParaDriveFile } from '../types/para';
+import { getSpeechRecognitionCtor } from '../utils/paraHelpers';
 
 interface QuickCaptureModalProps {
   isOpen: boolean;
@@ -20,14 +21,49 @@ export function QuickCaptureModal({
   const [query, setQuery] = useState('');
   const [includeArchives, setIncludeArchives] = useState(false);
   const [isCreating, setIsCreating] = useState(false);
+  const [isListening, setIsListening] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const recognitionRef = useRef<{ stop: () => void } | null>(null);
+
+  const hasSpeechSupport = Boolean(getSpeechRecognitionCtor());
 
   useEffect(() => {
     if (isOpen) {
       setQuery('');
       setTimeout(() => inputRef.current?.focus(), 20);
+    } else if (recognitionRef.current) {
+      recognitionRef.current.stop();
+      setIsListening(false);
     }
   }, [isOpen]);
+
+  const toggleVoiceCapture = () => {
+    if (isListening && recognitionRef.current) {
+      recognitionRef.current.stop();
+      setIsListening(false);
+      return;
+    }
+    const Ctor = getSpeechRecognitionCtor();
+    if (!Ctor) return;
+
+    const rec = new Ctor();
+    rec.lang = 'zh-TW';
+    rec.interimResults = true;
+    rec.continuous = false;
+    rec.onresult = (e) => {
+      let transcript = '';
+      for (let i = 0; i < e.results.length; i++) {
+        transcript += e.results[i][0].transcript;
+      }
+      setQuery(transcript);
+    };
+    rec.onerror = () => setIsListening(false);
+    rec.onend = () => setIsListening(false);
+
+    recognitionRef.current = rec;
+    setIsListening(true);
+    rec.start();
+  };
 
   if (!isOpen) return null;
 
@@ -72,9 +108,27 @@ export function QuickCaptureModal({
                 void handleCreate();
               }
             }}
-            placeholder="搜尋筆記標題，或直接輸入靈感快速存入收集箱..."
+            placeholder="搜尋筆記標題，或輸入/語音速記快速存入收集箱..."
             className="w-full text-sm text-stone-900 placeholder:text-stone-400 focus:outline-none"
           />
+          {hasSpeechSupport && (
+            <button
+              type="button"
+              onClick={toggleVoiceCapture}
+              className={`p-1.5 rounded-lg cursor-pointer shrink-0 ${
+                isListening
+                  ? 'bg-red-100 text-red-600 animate-pulse'
+                  : 'text-stone-400 hover:text-amber-700 hover:bg-stone-100'
+              }`}
+              title={isListening ? '停止語音速記' : '語音速記（繁體中文）'}
+            >
+              {isListening ? (
+                <MicOff className="w-4 h-4" />
+              ) : (
+                <Mic className="w-4 h-4" />
+              )}
+            </button>
+          )}
           <button
             onClick={onClose}
             className="text-stone-400 hover:text-stone-600 p-1 rounded"

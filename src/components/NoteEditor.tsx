@@ -17,11 +17,14 @@ import {
   type ParaDriveFile,
   type ParaNoteMeta,
 } from '../types/para';
+import { NoteMetaHeader } from './NoteMetaHeader';
 
 interface NoteEditorProps {
   file: ParaDriveFile | null;
   meta: ParaNoteMeta;
   body: string;
+  allFiles: ParaDriveFile[];
+  metaMap: Record<string, ParaNoteMeta>;
   isDirty: boolean;
   isSaving: boolean;
   onChangeBody: (next: string) => void;
@@ -29,6 +32,8 @@ interface NoteEditorProps {
   onSave: () => Promise<void>;
   onMoveBucket: (target: ParaBucket) => Promise<void>;
   onTrash: () => Promise<void>;
+  onOpenFile: (file: ParaDriveFile) => void;
+  onCreateProjectFromArea?: (areaName: string) => Promise<void>;
 }
 
 type ViewMode = 'edit' | 'split' | 'preview';
@@ -37,6 +42,8 @@ export function NoteEditor({
   file,
   meta,
   body,
+  allFiles,
+  metaMap,
   isDirty,
   isSaving,
   onChangeBody,
@@ -44,6 +51,8 @@ export function NoteEditor({
   onSave,
   onMoveBucket,
   onTrash,
+  onOpenFile,
+  onCreateProjectFromArea,
 }: NoteEditorProps) {
   const [viewMode, setViewMode] = useState<ViewMode>('split');
 
@@ -100,27 +109,16 @@ export function NoteEditor({
           <h2 className="text-base font-bold text-stone-900 truncate">
             {file.name.replace(/\.md$/i, '')}
           </h2>
-          <div className="flex flex-wrap items-center gap-3 mt-1.5 text-xs text-stone-500">
-            <label className="flex items-center gap-1">
-              <span>死線:</span>
-              <input
-                type="date"
-                value={meta.deadline ?? ''}
-                onChange={(e) => onChangeMeta({ deadline: e.target.value })}
-                className="border border-stone-200 rounded px-1.5 py-0.5 text-xs text-stone-700"
-              />
-            </label>
-            <label className="flex items-center gap-1">
-              <span>領域:</span>
-              <input
-                type="text"
-                value={meta.area ?? ''}
-                onChange={(e) => onChangeMeta({ area: e.target.value })}
-                placeholder="例如：職涯 / 健康"
-                className="border border-stone-200 rounded px-2 py-0.5 text-xs text-stone-700 w-28"
-              />
-            </label>
-          </div>
+          <NoteMetaHeader
+            file={file}
+            meta={meta}
+            allFiles={allFiles}
+            metaMap={metaMap}
+            onChangeMeta={onChangeMeta}
+            onMoveBucket={onMoveBucket}
+            onOpenFile={onOpenFile}
+            onCreateProjectFromArea={onCreateProjectFromArea}
+          />
         </div>
 
         <div className="flex items-center gap-2 shrink-0">

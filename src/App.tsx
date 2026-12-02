@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Archive,
   BookOpen,
+  ChevronDown,
+  ChevronRight,
   Cloud,
   CloudOff,
   Compass,
@@ -13,6 +15,7 @@ import {
   PanelRightOpen,
   Plus,
   RefreshCw,
+  RotateCw,
   Search,
   ShieldCheck,
 } from 'lucide-react';
@@ -42,6 +45,8 @@ import { NoteEditor } from './components/NoteEditor';
 import { HtmlInboxEditor } from './components/HtmlInboxEditor';
 import { QuickCaptureModal } from './components/QuickCaptureModal';
 import { TasksCalendarPanel } from './components/TasksCalendarPanel';
+import { ReviewView } from './components/ReviewView';
+import { getDeadlineCountdown, stripFileExtension } from './utils/paraHelpers';
 import {
   clearSecuritySession,
   isSecuritySessionValid,
@@ -70,7 +75,12 @@ export function App() {
 
   const [folderMap, setFolderMap] = useState<ParaFolderMap | null>(null);
   const [files, setFiles] = useState<ParaDriveFile[]>([]);
+  const [metaMap, setMetaMap] = useState<Record<string, ParaNoteMeta>>({});
+  const [isScanningMeta, setIsScanningMeta] = useState(false);
   const [activeBucket, setActiveBucket] = useState<ParaBucket>('projects');
+  const [mainView, setMainView] = useState<'notes' | 'review'>('notes');
+  const [showArchivesNav, setShowArchivesNav] = useState(false);
+  const [selectedResourceTag, setSelectedResourceTag] = useState<string>('');
   const [isSyncingDrive, setIsSyncingDrive] = useState(false);
 
   const [activeFile, setActiveFile] = useState<ParaDriveFile | null>(null);
@@ -119,6 +129,35 @@ export function App() {
     setStatusBanner(msg);
   }, []);
 
+  const scanAllMetadata = useCallback(
+    async (accessToken: string, targetFiles: ParaDriveFile[]) => {
+      const readable = targetFiles.filter(
+        (f) => f.bucket !== 'archives' && (f.isHtml || f.isMarkdown)
+      );
+      if (readable.length === 0) return;
+      setIsScanningMeta(true);
+      try {
+        const entries = await Promise.all(
+          readable.map(async (f) => {
+            try {
+              const raw = await driveApi.readMarkdownFile(accessToken, f.id);
+              const meta = f.isHtml
+                ? parseHtmlWithMeta(raw).meta
+                : parseMarkdownWithFrontmatter(raw).meta;
+              return [f.id, meta] as const;
+            } catch {
+              return [f.id, {}] as const;
+            }
+          })
+        );
+        setMetaMap((prev) => ({ ...prev, ...Object.fromEntries(entries) }));
+      } finally {
+        setIsScanningMeta(false);
+      }
+    },
+    []
+  );
+
   const loadWorkspace = useCallback(
     async (accessToken: string, options?: { silent?: boolean; refreshTasks?: boolean }) => {
       if (!options?.silent) {
@@ -136,6 +175,10 @@ export function App() {
         const allFiles = results.flat();
         setFiles(allFiles);
         setLastSyncedAt(new Date());
+
+        if (!options?.silent) {
+          void scanAllMetadata(accessToken, allFiles);
+        }
 
         // 若目前正在檢視的筆記未處於未儲存編輯狀態，且雲端版本已更新（例如另一端剛修改），自動拉取最新內容
         const current = activeFileRef.current;
@@ -276,6 +319,7 @@ export function App() {
 
   const openFile = async (file: ParaDriveFile) => {
     if (!token) return;
+    setMainView('notes');
     setActiveBucket(file.bucket);
     setActiveFile(file);
     setIsDirty(false);
@@ -295,10 +339,12 @@ export function App() {
         const { meta, html } = parseHtmlWithMeta(raw);
         setNoteMeta(meta);
         setNoteBody(html);
+        setMetaMap((prev) => ({ ...prev, [file.id]: meta }));
       } else {
         const { meta, body } = parseMarkdownWithFrontmatter(raw);
         setNoteMeta(meta);
         setNoteBody(body);
+        setMetaMap((prev) => ({ ...prev, [file.id]: meta }));
       }
       if (savedDraft) {
         setIsDirty(true);
@@ -331,6 +377,10 @@ export function App() {
           await driveApi.updateMarkdownFile(token, activeFile.id, content);
         }
         localStorage.removeItem(`para_draft_${activeFile.id}`);
+        setMetaMap((prev) => ({
+          ...prev,
+          [activeFile.id]: overrideMeta ?? noteMeta,
+        }));
         setIsDirty(false);
         setStatusBanner(null);
         setLastSyncedAt(new Date());
@@ -418,14 +468,20 @@ export function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isDirty, saveCurrentNote]);
 
-  const createNoteInBucket = async (bucket: ParaBucket, titleInput?: string) => {
+  const createNoteInBucket = async (
+    bucket: ParaBucket,
+    titleInput?: string,
+    extraMeta?: Partial<ParaNoteMeta>
+  ) => {
     if (!token || !folderMap) return;
     const title =
       titleInput?.trim() || window.prompt('請輸入新筆記標題：')?.trim();
     if (!title) return;
 
-    const initialMeta: ParaNoteMeta =
-      bucket === 'projects' ? { status: 'active' } : {};
+    const initialMeta: ParaNoteMeta = {
+      ...(bucket === 'projects' ? { status: 'active' as const } : {}),
+      ...extraMeta,
+    };
 
     try {
       const initialHtml = `<h1>${title}</h1><p><br></p>`;
@@ -438,11 +494,73 @@ export function App() {
       );
       const newFile: ParaDriveFile = { ...created, bucket };
       setFiles((prev) => [newFile, ...prev]);
+      setMetaMap((prev) => ({ ...prev, [newFile.id]: initialMeta }));
+      setMainView('notes');
       setActiveBucket(bucket);
       setActiveFile(newFile);
       setNoteMeta(initialMeta);
       setNoteBody(initialHtml);
       setIsDirty(false);
+    } catch (err) {
+      handleApiError(err);
+    }
+  };
+
+  const handleCreateProjectFromArea = async (areaName: string) => {
+    const title = window
+      .prompt(`於「${areaName}」領域下衍生新專案名稱：`)
+      ?.trim();
+    if (!title) return;
+    await createNoteInBucket('projects', title, { area: areaName });
+  };
+
+  const handleArchiveSpecificFile = async (targetFile: ParaDriveFile) => {
+    if (!token || !folderMap || targetFile.bucket === 'archives') return;
+    try {
+      await driveApi.moveDriveFile(
+        token,
+        targetFile.id,
+        folderMap.folders[targetFile.bucket],
+        folderMap.folders.archives
+      );
+      const updated = { ...targetFile, bucket: 'archives' as const };
+      setFiles((prev) =>
+        prev.map((f) => (f.id === targetFile.id ? updated : f))
+      );
+      if (activeFile?.id === targetFile.id) {
+        setActiveFile(updated);
+      }
+    } catch (err) {
+      handleApiError(err);
+    }
+  };
+
+  const handleMarkAreaReviewed = async (areaFile: ParaDriveFile) => {
+    if (!token) return;
+    const todayStr = new Date().toISOString().slice(0, 10);
+    try {
+      const raw = await driveApi.readMarkdownFile(token, areaFile.id);
+      if (areaFile.isHtml) {
+        const { meta, html } = parseHtmlWithMeta(raw);
+        const nextMeta = { ...meta, lastReviewedAt: todayStr };
+        await driveApi.updateHtmlFile(
+          token,
+          areaFile.id,
+          serializeHtmlWithMeta(nextMeta, html)
+        );
+        setMetaMap((prev) => ({ ...prev, [areaFile.id]: nextMeta }));
+        if (activeFile?.id === areaFile.id) setNoteMeta(nextMeta);
+      } else {
+        const { meta, body } = parseMarkdownWithFrontmatter(raw);
+        const nextMeta = { ...meta, lastReviewedAt: todayStr };
+        await driveApi.updateMarkdownFile(
+          token,
+          areaFile.id,
+          serializeMarkdownWithFrontmatter(nextMeta, body)
+        );
+        setMetaMap((prev) => ({ ...prev, [areaFile.id]: nextMeta }));
+        if (activeFile?.id === areaFile.id) setNoteMeta(nextMeta);
+      }
     } catch (err) {
       handleApiError(err);
     }
@@ -556,8 +674,27 @@ export function App() {
     );
   }
 
-  const bucketFiles = files.filter((f) => f.bucket === activeBucket);
+  const resourceTagOptions = useMemo(() => {
+    const tagSet = new Set<string>();
+    files
+      .filter((f) => f.bucket === 'resources')
+      .forEach((f) => {
+        (metaMap[f.id]?.tags ?? []).forEach((t) => tagSet.add(t));
+      });
+    return Array.from(tagSet).sort();
+  }, [files, metaMap]);
+
+  const bucketFiles = files
+    .filter((f) => f.bucket === activeBucket)
+    .filter((f) => {
+      if (activeBucket !== 'resources' || !selectedResourceTag) return true;
+      return (metaMap[f.id]?.tags ?? []).includes(selectedResourceTag);
+    });
   const inboxCount = files.filter((f) => f.bucket === 'inbox').length;
+  const archivesCount = files.filter((f) => f.bucket === 'archives').length;
+  const coreBuckets = PARA_BUCKETS.filter(
+    (b) => b.key === 'projects' || b.key === 'areas' || b.key === 'resources'
+  );
 
   return (
     <div className="h-screen w-screen flex flex-col bg-stone-50 overflow-hidden">
@@ -637,39 +774,131 @@ export function App() {
             </button>
           </div>
 
-          <div className="flex-1 px-2 space-y-0.5 overflow-y-auto">
-            {PARA_BUCKETS.map((b) => {
-              const Icon = BUCKET_ICONS[b.key];
-              const isSelected = activeBucket === b.key;
-              const count = files.filter((f) => f.bucket === b.key).length;
-              return (
+          <div className="flex-1 px-2 space-y-3 overflow-y-auto">
+            {/* 層級 1：資訊輸入與捕獲層 */}
+            <div>
+              <div className="px-2.5 mb-1 text-[10px] font-semibold text-stone-400 tracking-wider">
+                輸入與捕獲層
+              </div>
+              <button
+                onClick={() => {
+                  setMainView('notes');
+                  setActiveBucket('inbox');
+                }}
+                className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                  mainView === 'notes' && activeBucket === 'inbox'
+                    ? 'bg-stone-900 text-white'
+                    : 'text-stone-700 hover:bg-stone-200/60'
+                }`}
+              >
+                <span className="flex items-center gap-2">
+                  <Inbox className="w-4 h-4" />
+                  收集箱
+                </span>
+                <span
+                  className={`text-[11px] px-1.5 py-0.2 rounded-full ${
+                    inboxCount === 0
+                      ? 'bg-emerald-100 text-emerald-700 font-medium'
+                      : mainView === 'notes' && activeBucket === 'inbox'
+                      ? 'bg-amber-500 text-white font-semibold'
+                      : 'bg-amber-200 text-amber-900 font-semibold'
+                  }`}
+                >
+                  {inboxCount === 0 ? '清空' : inboxCount}
+                </span>
+              </button>
+            </div>
+
+            {/* 層級 2：核心運作與知識層 (行動性高 → 低) */}
+            <div className="space-y-0.5">
+              <div className="px-2.5 mb-1 text-[10px] font-semibold text-stone-400 tracking-wider">
+                PARA 核心運作層
+              </div>
+              {coreBuckets.map((b, idx) => {
+                const Icon = BUCKET_ICONS[b.key];
+                const isSelected =
+                  mainView === 'notes' && activeBucket === b.key;
+                const count = files.filter((f) => f.bucket === b.key).length;
+                return (
+                  <button
+                    key={b.key}
+                    onClick={() => {
+                      setMainView('notes');
+                      setActiveBucket(b.key);
+                      if (b.key !== 'resources') setSelectedResourceTag('');
+                    }}
+                    className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                      isSelected
+                        ? 'bg-stone-900 text-white'
+                        : 'text-stone-700 hover:bg-stone-200/60'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2">
+                      <Icon className="w-4 h-4" />
+                      {idx + 1}. {b.label}
+                    </span>
+                    <span
+                      className={`text-[11px] ${
+                        isSelected ? 'text-stone-300' : 'text-stone-400'
+                      }`}
+                    >
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
+
+              <button
+                onClick={() => setMainView('review')}
+                className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                  mainView === 'review'
+                    ? 'bg-amber-700 text-white'
+                    : 'text-amber-900 bg-amber-50/70 hover:bg-amber-100/80'
+                }`}
+              >
+                <span className="flex items-center gap-2">
+                  <RotateCw className="w-4 h-4" />
+                  週 / 月覆盤
+                </span>
+              </button>
+            </div>
+
+            {/* 層級 3：沉澱與冷儲存層（預設收折） */}
+            <div>
+              <button
+                type="button"
+                onClick={() => setShowArchivesNav((prev) => !prev)}
+                className="w-full flex items-center justify-between px-2.5 mb-1 text-[10px] font-semibold text-stone-400 hover:text-stone-600 cursor-pointer"
+              >
+                <span>沉澱與冷儲存層</span>
+                {showArchivesNav ? (
+                  <ChevronDown className="w-3 h-3" />
+                ) : (
+                  <ChevronRight className="w-3 h-3" />
+                )}
+              </button>
+              {showArchivesNav && (
                 <button
-                  key={b.key}
-                  onClick={() => setActiveBucket(b.key)}
+                  onClick={() => {
+                    setMainView('notes');
+                    setActiveBucket('archives');
+                  }}
                   className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
-                    isSelected
+                    mainView === 'notes' && activeBucket === 'archives'
                       ? 'bg-stone-900 text-white'
-                      : 'text-stone-700 hover:bg-stone-200/60'
+                      : 'text-stone-600 hover:bg-stone-200/60'
                   }`}
                 >
                   <span className="flex items-center gap-2">
-                    <Icon className="w-4 h-4" />
-                    {b.label}
+                    <Archive className="w-4 h-4" />
+                    4. 封存
                   </span>
-                  <span
-                    className={`text-[11px] px-1.5 py-0.2 rounded-full ${
-                      isSelected
-                        ? 'bg-stone-700 text-stone-200'
-                        : b.key === 'inbox' && inboxCount > 0
-                        ? 'bg-amber-200 text-amber-900 font-semibold'
-                        : 'text-stone-400'
-                    }`}
-                  >
-                    {count}
+                  <span className="text-[11px] text-stone-400">
+                    {archivesCount}
                   </span>
                 </button>
-              );
-            })}
+              )}
+            </div>
           </div>
 
           <div className="p-2.5 border-t border-stone-200/80 space-y-1">
@@ -714,110 +943,195 @@ export function App() {
           </div>
         </nav>
 
-        {/* Middle File List Column */}
-        <section className="w-64 border-r border-stone-200 bg-white flex flex-col shrink-0">
-          <div className="px-3.5 py-3 border-b border-stone-200 flex items-center justify-between">
-            <div>
-              <h2 className="text-xs font-bold text-stone-800 uppercase tracking-wider">
-                {PARA_BUCKETS.find((b) => b.key === activeBucket)?.label}
-              </h2>
-              <p className="text-[11px] text-stone-400">
-                {PARA_BUCKETS.find((b) => b.key === activeBucket)?.description}
-              </p>
-            </div>
-            <button
-              onClick={() => void createNoteInBucket(activeBucket)}
-              className="p-1.5 bg-stone-100 hover:bg-stone-200 text-stone-700 rounded-lg cursor-pointer"
-              title="於此分類新增筆記"
-            >
-              <Plus className="w-4 h-4" />
-            </button>
-          </div>
-
-          <div className="flex-1 overflow-y-auto divide-y divide-stone-100">
-            {bucketFiles.length === 0 ? (
-              <div className="p-6 text-center text-xs text-stone-400">
-                此分類尚無筆記
-              </div>
-            ) : (
-              bucketFiles.map((file) => {
-                const isActive = activeFile?.id === file.id;
-                return (
-                  <button
-                    key={file.id}
-                    onClick={() => void openFile(file)}
-                    className={`w-full text-left px-3.5 py-2.5 transition-colors cursor-pointer ${
-                      isActive ? 'bg-amber-50/90' : 'hover:bg-stone-50'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-1.5">
-                      <div
-                        className={`text-xs font-medium truncate ${
-                          isActive ? 'text-amber-950' : 'text-stone-800'
-                        }`}
-                      >
-                        {file.name.replace(/\.(md|html?)$/i, '')}
-                      </div>
-                      {file.isHtml && (
-                        <span className="text-[9px] px-1 py-0.2 rounded bg-amber-100 text-amber-800 shrink-0">
-                          HTML
-                        </span>
-                      )}
-                    </div>
-                    {file.modifiedTime && (
-                      <div className="text-[10px] text-stone-400 mt-0.5">
-                        {new Date(file.modifiedTime).toLocaleDateString('zh-TW')}
-                      </div>
-                    )}
-                  </button>
-                );
-              })
-            )}
-          </div>
-        </section>
-
-        {/* Main Editor (HTML Rich Editor for Inbox/HTML files, Markdown for others) */}
-        {activeFile?.isHtml && folderMap ? (
-          <HtmlInboxEditor
-            token={token}
-            attachmentsFolderId={folderMap.attachmentsId}
-            file={activeFile}
-            meta={noteMeta}
-            html={noteBody}
-            isDirty={isDirty}
-            isSaving={isSaving}
-            onChangeHtml={(next) => {
-              setNoteBody(next);
-              setIsDirty(true);
+        {mainView === 'review' ? (
+          <ReviewView
+            files={files}
+            metaMap={metaMap}
+            isLoadingMeta={isScanningMeta}
+            onRefreshMeta={() => scanAllMetadata(token, files)}
+            onOpenFile={(f) => void openFile(f)}
+            onGoToInbox={() => {
+              setMainView('notes');
+              setActiveBucket('inbox');
             }}
-            onChangeMeta={(patch) => {
-              setNoteMeta((prev) => ({ ...prev, ...patch }));
-              setIsDirty(true);
-            }}
-            onSave={(overrideHtml) => saveCurrentNote(undefined, overrideHtml)}
-            onMoveBucket={handleMoveBucket}
-            onTrash={handleTrashActiveFile}
-            onError={handleApiError}
+            onArchiveProject={handleArchiveSpecificFile}
+            onMarkAreaReviewed={handleMarkAreaReviewed}
           />
         ) : (
-          <NoteEditor
-            file={activeFile}
-            meta={noteMeta}
-            body={noteBody}
-            isDirty={isDirty}
-            isSaving={isSaving}
-            onChangeBody={(next) => {
-              setNoteBody(next);
-              setIsDirty(true);
-            }}
-            onChangeMeta={(patch) => {
-              setNoteMeta((prev) => ({ ...prev, ...patch }));
-              setIsDirty(true);
-            }}
-            onSave={() => saveCurrentNote()}
-            onMoveBucket={handleMoveBucket}
-            onTrash={handleTrashActiveFile}
-          />
+          <>
+            {/* Middle File List Column */}
+            <section className="w-64 border-r border-stone-200 bg-white flex flex-col shrink-0">
+              <div className="px-3.5 py-3 border-b border-stone-200 flex items-center justify-between">
+                <div>
+                  <h2 className="text-xs font-bold text-stone-800 uppercase tracking-wider">
+                    {PARA_BUCKETS.find((b) => b.key === activeBucket)?.label}
+                  </h2>
+                  <p className="text-[11px] text-stone-400">
+                    {PARA_BUCKETS.find((b) => b.key === activeBucket)?.description}
+                  </p>
+                </div>
+                <button
+                  onClick={() => void createNoteInBucket(activeBucket)}
+                  className="p-1.5 bg-stone-100 hover:bg-stone-200 text-stone-700 rounded-lg cursor-pointer"
+                  title="於此分類新增筆記"
+                >
+                  <Plus className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* 資源庫標籤篩選列 */}
+              {activeBucket === 'resources' && resourceTagOptions.length > 0 && (
+                <div className="px-3 py-2 border-b border-stone-100 flex flex-wrap gap-1 bg-stone-50/70">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedResourceTag('')}
+                    className={`text-[10px] px-2 py-0.5 rounded-full cursor-pointer ${
+                      !selectedResourceTag
+                        ? 'bg-stone-900 text-white'
+                        : 'bg-white border border-stone-200 text-stone-600'
+                    }`}
+                  >
+                    全部
+                  </button>
+                  {resourceTagOptions.map((tag) => (
+                    <button
+                      key={tag}
+                      type="button"
+                      onClick={() =>
+                        setSelectedResourceTag((prev) =>
+                          prev === tag ? '' : tag
+                        )
+                      }
+                      className={`text-[10px] px-2 py-0.5 rounded-full cursor-pointer ${
+                        selectedResourceTag === tag
+                          ? 'bg-amber-700 text-white'
+                          : 'bg-white border border-stone-200 text-stone-600'
+                      }`}
+                    >
+                      #{tag}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <div className="flex-1 overflow-y-auto divide-y divide-stone-100">
+                {bucketFiles.length === 0 ? (
+                  <div className="p-6 text-center text-xs text-stone-400">
+                    此分類尚無筆記
+                  </div>
+                ) : (
+                  bucketFiles.map((file) => {
+                    const isActive = activeFile?.id === file.id;
+                    const fMeta = metaMap[file.id];
+                    const countdown =
+                      activeBucket === 'projects'
+                        ? getDeadlineCountdown(fMeta?.deadline)
+                        : null;
+                    return (
+                      <button
+                        key={file.id}
+                        onClick={() => void openFile(file)}
+                        className={`w-full text-left px-3.5 py-2.5 transition-colors cursor-pointer ${
+                          isActive ? 'bg-amber-50/90' : 'hover:bg-stone-50'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1.5">
+                          <div
+                            className={`text-xs font-medium truncate ${
+                              isActive ? 'text-amber-950' : 'text-stone-800'
+                            }`}
+                          >
+                            {stripFileExtension(file.name)}
+                          </div>
+                          {countdown && (
+                            <span
+                              className={`text-[9px] px-1.5 py-0.2 rounded-full shrink-0 font-medium ${
+                                countdown.tone === 'overdue'
+                                  ? 'bg-red-100 text-red-700'
+                                  : countdown.tone === 'soon'
+                                  ? 'bg-amber-100 text-amber-800'
+                                  : 'bg-stone-100 text-stone-500'
+                              }`}
+                            >
+                              {countdown.label}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center justify-between text-[10px] text-stone-400 mt-0.5">
+                          <span>
+                            {file.modifiedTime
+                              ? new Date(file.modifiedTime).toLocaleDateString(
+                                  'zh-TW'
+                                )
+                              : ''}
+                          </span>
+                          {fMeta?.area && (
+                            <span className="truncate max-w-[100px] text-stone-500">
+                              {fMeta.area}
+                            </span>
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            </section>
+
+            {/* Main Editor (HTML Rich Editor or Markdown Editor) */}
+            {activeFile?.isHtml && folderMap ? (
+              <HtmlInboxEditor
+                token={token}
+                attachmentsFolderId={folderMap.attachmentsId}
+                file={activeFile}
+                meta={noteMeta}
+                html={noteBody}
+                allFiles={files}
+                metaMap={metaMap}
+                isDirty={isDirty}
+                isSaving={isSaving}
+                onChangeHtml={(next) => {
+                  setNoteBody(next);
+                  setIsDirty(true);
+                }}
+                onChangeMeta={(patch) => {
+                  setNoteMeta((prev) => ({ ...prev, ...patch }));
+                  setIsDirty(true);
+                }}
+                onSave={(overrideHtml) =>
+                  saveCurrentNote(undefined, overrideHtml)
+                }
+                onMoveBucket={handleMoveBucket}
+                onTrash={handleTrashActiveFile}
+                onOpenFile={(f) => void openFile(f)}
+                onCreateProjectFromArea={handleCreateProjectFromArea}
+                onError={handleApiError}
+              />
+            ) : (
+              <NoteEditor
+                file={activeFile}
+                meta={noteMeta}
+                body={noteBody}
+                allFiles={files}
+                metaMap={metaMap}
+                isDirty={isDirty}
+                isSaving={isSaving}
+                onChangeBody={(next) => {
+                  setNoteBody(next);
+                  setIsDirty(true);
+                }}
+                onChangeMeta={(patch) => {
+                  setNoteMeta((prev) => ({ ...prev, ...patch }));
+                  setIsDirty(true);
+                }}
+                onSave={() => saveCurrentNote()}
+                onMoveBucket={handleMoveBucket}
+                onTrash={handleTrashActiveFile}
+                onOpenFile={(f) => void openFile(f)}
+                onCreateProjectFromArea={handleCreateProjectFromArea}
+              />
+            )}
+          </>
         )}
 
         {/* Right Tasks & Calendar Panel */}

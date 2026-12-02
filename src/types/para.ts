@@ -16,7 +16,10 @@ export const PARA_BUCKETS: {
 export interface ParaNoteMeta {
   status?: 'active' | 'on_hold' | 'done';
   deadline?: string;
+  deliverable?: string;
   area?: string;
+  sourceUrl?: string;
+  lastReviewedAt?: string;
   taskListId?: string;
   calendarEventId?: string;
   tags?: string[];

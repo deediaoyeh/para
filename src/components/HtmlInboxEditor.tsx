@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Archive,
   Bold,
+  BookOpen,
   Code2,
   Eye,
   Film,
@@ -15,6 +16,8 @@ import {
   List,
   ListOrdered,
   Loader2,
+  Mic,
+  MicOff,
   Paperclip,
   Quote,
   RemoveFormatting,
@@ -39,6 +42,8 @@ import {
   extractDriveAttachmentsFromHtml,
   removeDriveAttachmentFromHtml,
 } from '../utils/htmlAttachments';
+import { getSpeechRecognitionCtor, stripFileExtension } from '../utils/paraHelpers';
+import { NoteMetaHeader } from './NoteMetaHeader';
 
 interface HtmlInboxEditorProps {
   token: string;
@@ -46,6 +51,8 @@ interface HtmlInboxEditorProps {
   file: ParaDriveFile;
   meta: ParaNoteMeta;
   html: string;
+  allFiles: ParaDriveFile[];
+  metaMap: Record<string, ParaNoteMeta>;
   isDirty: boolean;
   isSaving: boolean;
   onChangeHtml: (nextHtml: string) => void;
@@ -53,6 +60,8 @@ interface HtmlInboxEditorProps {
   onSave: (overrideHtml?: string) => Promise<void>;
   onMoveBucket: (target: ParaBucket) => Promise<void>;
   onTrash: () => Promise<void>;
+  onOpenFile: (file: ParaDriveFile) => void;
+  onCreateProjectFromArea?: (areaName: string) => Promise<void>;
   onError: (err: unknown) => void;
 }
 
@@ -94,6 +103,8 @@ export function HtmlInboxEditor({
   file,
   meta,
   html,
+  allFiles,
+  metaMap,
   isDirty,
   isSaving,
   onChangeHtml,
@@ -101,6 +112,8 @@ export function HtmlInboxEditor({
   onSave,
   onMoveBucket,
   onTrash,
+  onOpenFile,
+  onCreateProjectFromArea,
   onError,
 }: HtmlInboxEditorProps) {
   const editorRef = useRef<HTMLDivElement>(null);
@@ -115,6 +128,23 @@ export function HtmlInboxEditor({
   const [uploadingLabel, setUploadingLabel] = useState<string | null>(null);
   const [deletingFileId, setDeletingFileId] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [showResourcePicker, setShowResourcePicker] = useState(false);
+  const [resourceQuery, setResourceQuery] = useState('');
+  const [isDictating, setIsDictating] = useState(false);
+  const speechRecRef = useRef<{ stop: () => void } | null>(null);
+
+  const hasSpeechSupport = Boolean(getSpeechRecognitionCtor());
+  const resourceFiles = useMemo(
+    () =>
+      allFiles.filter(
+        (f) =>
+          f.bucket === 'resources' &&
+          f.id !== file.id &&
+          (!resourceQuery.trim() ||
+            f.name.toLowerCase().includes(resourceQuery.trim().toLowerCase()))
+      ),
+    [allFiles, file.id, resourceQuery]
+  );
 
   const embeddedAttachments = useMemo(
     () => extractDriveAttachmentsFromHtml(html),
@@ -232,6 +262,48 @@ export function HtmlInboxEditor({
       container.insertAdjacentHTML('beforeend', snippet);
     }
     syncDomToParent();
+  };
+
+  const handleInsertResourceRef = (resFile: ParaDriveFile) => {
+    const label = escapeHtml(stripFileExtension(resFile.name));
+    const snippet = `<p><a href="#para-note-${resFile.id}" data-para-note-id="${resFile.id}" class="drive-attachment-card" contenteditable="false">📚 引用資源：<span>${label}</span></a></p><p><br></p>`;
+    if (showSource) {
+      onChangeHtml(`${html}\n${snippet}`);
+    } else {
+      insertHtmlAtCursor(snippet);
+    }
+    setShowResourcePicker(false);
+    setResourceQuery('');
+  };
+
+  const toggleDictation = () => {
+    if (isDictating && speechRecRef.current) {
+      speechRecRef.current.stop();
+      setIsDictating(false);
+      return;
+    }
+    const Ctor = getSpeechRecognitionCtor();
+    if (!Ctor) return;
+    const rec = new Ctor();
+    rec.lang = 'zh-TW';
+    rec.interimResults = false;
+    rec.continuous = true;
+    rec.onresult = (e) => {
+      let chunk = '';
+      for (let i = 0; i < e.results.length; i++) {
+        if (e.results[i].isFinal) {
+          chunk += e.results[i][0].transcript;
+        }
+      }
+      if (chunk.trim()) {
+        insertHtmlAtCursor(`<p>${escapeHtml(chunk.trim())}</p>`);
+      }
+    };
+    rec.onerror = () => setIsDictating(false);
+    rec.onend = () => setIsDictating(false);
+    speechRecRef.current = rec;
+    setIsDictating(true);
+    rec.start();
   };
 
   const uploadAndInsertFiles = async (fileList: FileList | File[]) => {
@@ -412,27 +484,16 @@ export function HtmlInboxEditor({
               HTML 富文本
             </span>
           </div>
-          <div className="flex flex-wrap items-center gap-3 mt-1.5 text-xs text-stone-500">
-            <label className="flex items-center gap-1">
-              <span>死線:</span>
-              <input
-                type="date"
-                value={meta.deadline ?? ''}
-                onChange={(e) => onChangeMeta({ deadline: e.target.value })}
-                className="border border-stone-200 rounded px-1.5 py-0.5 text-xs text-stone-700"
-              />
-            </label>
-            <label className="flex items-center gap-1">
-              <span>領域:</span>
-              <input
-                type="text"
-                value={meta.area ?? ''}
-                onChange={(e) => onChangeMeta({ area: e.target.value })}
-                placeholder="例如：職涯 / 健康"
-                className="border border-stone-200 rounded px-2 py-0.5 text-xs text-stone-700 w-28"
-              />
-            </label>
-          </div>
+          <NoteMetaHeader
+            file={file}
+            meta={meta}
+            allFiles={allFiles}
+            metaMap={metaMap}
+            onChangeMeta={onChangeMeta}
+            onMoveBucket={onMoveBucket}
+            onOpenFile={onOpenFile}
+            onCreateProjectFromArea={onCreateProjectFromArea}
+          />
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
@@ -639,6 +700,75 @@ export function HtmlInboxEditor({
           附加檔案
         </button>
 
+        {/* Resource Reference Picker */}
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => setShowResourcePicker((prev) => !prev)}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-white border border-stone-200 hover:border-amber-500 text-stone-700 cursor-pointer"
+            title="搜尋並插入 3. 資源庫內的筆記連結"
+          >
+            <BookOpen className="w-3.5 h-3.5 text-amber-700" />
+            引用資源
+          </button>
+          {showResourcePicker && (
+            <div className="absolute left-0 top-full mt-1 z-20 w-64 bg-white border border-stone-200 rounded-xl shadow-lg p-2 space-y-1.5">
+              <input
+                type="text"
+                value={resourceQuery}
+                onChange={(e) => setResourceQuery(e.target.value)}
+                placeholder="搜尋資源庫筆記..."
+                autoFocus
+                className="w-full px-2.5 py-1 text-xs border border-stone-200 rounded-lg focus:outline-none focus:border-amber-600"
+              />
+              <div className="max-h-44 overflow-y-auto divide-y divide-stone-100">
+                {resourceFiles.length === 0 ? (
+                  <p className="text-[11px] text-stone-400 text-center py-3">
+                    無符合的資源筆記
+                  </p>
+                ) : (
+                  resourceFiles.map((rf) => (
+                    <button
+                      key={rf.id}
+                      type="button"
+                      onClick={() => handleInsertResourceRef(rf)}
+                      className="w-full text-left px-2 py-1.5 text-xs text-stone-700 hover:bg-amber-50 rounded cursor-pointer truncate"
+                    >
+                      📚 {stripFileExtension(rf.name)}
+                    </button>
+                  ))
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Voice Dictation */}
+        {hasSpeechSupport && !showSource && (
+          <button
+            type="button"
+            onClick={toggleDictation}
+            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium border cursor-pointer ${
+              isDictating
+                ? 'bg-red-50 border-red-300 text-red-700 animate-pulse'
+                : 'bg-white border-stone-200 hover:border-amber-500 text-stone-700'
+            }`}
+            title="語音速記（繁體中文）"
+          >
+            {isDictating ? (
+              <>
+                <MicOff className="w-3.5 h-3.5" />
+                停止語音
+              </>
+            ) : (
+              <>
+                <Mic className="w-3.5 h-3.5 text-amber-700" />
+                語音速記
+              </>
+            )}
+          </button>
+        )}
+
         {uploadingLabel && (
           <span className="ml-auto inline-flex items-center gap-1.5 text-xs text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-md">
             <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -692,6 +822,17 @@ export function HtmlInboxEditor({
                   delBtn.getAttribute('data-delete-drive-label') || '此檔案';
                 if (id) {
                   void handleDeleteAttachment(id, label);
+                }
+                return;
+              }
+              const noteLink = target?.closest<HTMLElement>('[data-para-note-id]');
+              if (noteLink) {
+                e.preventDefault();
+                e.stopPropagation();
+                const noteId = noteLink.getAttribute('data-para-note-id');
+                const targetFile = allFiles.find((f) => f.id === noteId);
+                if (targetFile) {
+                  onOpenFile(targetFile);
                 }
               }
             }}
