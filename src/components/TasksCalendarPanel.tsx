@@ -74,9 +74,10 @@ export function TasksCalendarPanel({
     return extractAllNoteAssets(
       noteBody,
       activeFile.isHtml,
-      meta.sourceUrl
+      meta.sourceUrl,
+      meta.attachments
     );
-  }, [activeFile, noteBody, meta.sourceUrl]);
+  }, [activeFile, noteBody, meta.sourceUrl, meta.attachments]);
 
   const totalAssetsCount =
     assets.images.length +

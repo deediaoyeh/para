@@ -1,3 +1,5 @@
+import type { NoteAttachmentItem } from '../types/para';
+
 export interface EmbeddedDriveAttachment {
   id: string;
   kind: 'image' | 'video' | 'file';
@@ -70,7 +72,8 @@ export interface NoteAssetsSummary {
 export function extractAllNoteAssets(
   content: string,
   isHtml: boolean,
-  sourceUrl?: string
+  sourceUrl?: string,
+  metaAttachments: NoteAttachmentItem[] = []
 ): NoteAssetsSummary {
   const summary: NoteAssetsSummary = {
     images: [],
@@ -80,6 +83,21 @@ export function extractAllNoteAssets(
   };
   const seenUrls = new Set<string>();
   const seenDriveIds = new Set<string>();
+
+  // 優先納入 meta.attachments（乾淨儲存於屬性中，不干擾筆記正文）
+  for (const att of metaAttachments) {
+    if (!att.id || seenDriveIds.has(att.id)) continue;
+    seenDriveIds.add(att.id);
+    const url =
+      att.webViewLink || `https://drive.google.com/file/d/${att.id}/view`;
+    if (att.kind === 'image') {
+      summary.images.push({ id: att.id, label: att.name, url });
+    } else if (att.kind === 'video') {
+      summary.videos.push({ id: att.id, label: att.name, url });
+    } else {
+      summary.files.push({ id: att.id, label: att.name, url });
+    }
+  }
 
   if (sourceUrl?.trim()) {
     const clean = sourceUrl.trim();

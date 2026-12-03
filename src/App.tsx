@@ -749,21 +749,25 @@ export function App() {
 
   const handleTrashActiveFile = async () => {
     if (!token || !activeFile) return;
-    const attachments = activeFile.isHtml
+    const htmlAtts = activeFile.isHtml
       ? extractDriveAttachmentsFromHtml(noteBody)
       : [];
+    const metaAttIds = (noteMeta.attachments ?? []).map((a) => a.id);
+    const allAttachmentIds = Array.from(
+      new Set([...htmlAtts.map((a) => a.id), ...metaAttIds])
+    );
     const confirmMsg =
-      attachments.length > 0
-        ? `確定刪除「${activeFile.name}」並同時永久清除此筆記內的 ${attachments.length} 個雲端硬碟附件嗎？`
+      allAttachmentIds.length > 0
+        ? `確定刪除「${activeFile.name}」並同時永久清除此筆記內的 ${allAttachmentIds.length} 個雲端硬碟附件嗎？`
         : `確定將「${activeFile.name}」移至雲端硬碟垃圾桶？`;
     if (!window.confirm(confirmMsg)) {
       return;
     }
     try {
-      if (attachments.length > 0) {
+      if (allAttachmentIds.length > 0) {
         await Promise.all(
-          attachments.map((att) =>
-            driveApi.deleteDriveFilePermanently(token, att.id)
+          allAttachmentIds.map((attId) =>
+            driveApi.deleteDriveFilePermanently(token, attId)
           )
         );
       }
@@ -794,16 +798,23 @@ export function App() {
       if (!confirmed) return;
       try {
         await driveApi.deleteDriveFilePermanently(token, fileId);
+        const nextAttachments = (noteMeta.attachments ?? []).filter(
+          (a) => a.id !== fileId
+        );
+        const nextMeta = { ...noteMeta, attachments: nextAttachments };
+        setNoteMeta(nextMeta);
         if (activeFile.isHtml) {
           const nextHtml = removeDriveAttachmentFromHtml(noteBody, fileId);
           setNoteBody(nextHtml);
-          await saveCurrentNote(undefined, nextHtml);
+          await saveCurrentNote(nextMeta, nextHtml);
+        } else {
+          await saveCurrentNote(nextMeta);
         }
       } catch (err) {
         handleApiError(err);
       }
     },
-    [token, activeFile, noteBody, saveCurrentNote, handleApiError]
+    [token, activeFile, noteBody, noteMeta, saveCurrentNote, handleApiError]
   );
 
   const resourceTagOptions = useMemo(() => {

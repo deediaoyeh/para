@@ -29,6 +29,15 @@ export interface ProjectMilestone {
   done: boolean;
 }
 
+export interface NoteAttachmentItem {
+  id: string;
+  name: string;
+  kind: 'image' | 'video' | 'file';
+  mimeType: string;
+  size: number;
+  webViewLink: string;
+}
+
 export interface ParaNoteMeta {
   status?: ProjectStatus;
   priority?: ProjectPriority;
@@ -43,6 +52,7 @@ export interface ParaNoteMeta {
   milestones?: ProjectMilestone[];
   dependsOn?: string[];
   taskSchedules?: Record<string, { startDate?: string }>;
+  attachments?: NoteAttachmentItem[];
   taskListId?: string;
   calendarEventId?: string;
   tags?: string[];
