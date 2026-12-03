@@ -732,6 +732,16 @@ export function App() {
     await saveCurrentNote(nextMeta);
   };
 
+  const resourceTagOptions = useMemo(() => {
+    const tagSet = new Set<string>();
+    files
+      .filter((f) => f.bucket === 'resources')
+      .forEach((f) => {
+        (metaMap[f.id]?.tags ?? []).forEach((t) => tagSet.add(t));
+      });
+    return Array.from(tagSet).sort();
+  }, [files, metaMap]);
+
   if (!token) {
     return (
       <LoginScreen
@@ -779,16 +789,6 @@ export function App() {
       />
     );
   }
-
-  const resourceTagOptions = useMemo(() => {
-    const tagSet = new Set<string>();
-    files
-      .filter((f) => f.bucket === 'resources')
-      .forEach((f) => {
-        (metaMap[f.id]?.tags ?? []).forEach((t) => tagSet.add(t));
-      });
-    return Array.from(tagSet).sort();
-  }, [files, metaMap]);
 
   const bucketFiles = files
     .filter((f) => f.bucket === activeBucket)
