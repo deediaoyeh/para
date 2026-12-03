@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import {
   ArrowRight,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
@@ -10,6 +11,7 @@ import {
   FolderKanban,
   GitBranch,
   Globe,
+  Pencil,
   Plus,
   RotateCcw,
   Tag,
@@ -53,9 +55,14 @@ export function NoteMetaHeader({
   onCreateProjectFromArea,
 }: NoteMetaHeaderProps) {
   const [tagInput, setTagInput] = useState('');
+  const [editingTag, setEditingTag] = useState<string | null>(null);
+  const [editTagDraft, setEditTagDraft] = useState('');
   const [showMilestones, setShowMilestones] = useState(false);
   const [newMilestoneTitle, setNewMilestoneTitle] = useState('');
   const [newMilestoneDate, setNewMilestoneDate] = useState('');
+  const [editingMilestoneId, setEditingMilestoneId] = useState<string | null>(null);
+  const [editMilestoneTitle, setEditMilestoneTitle] = useState('');
+  const [editMilestoneDate, setEditMilestoneDate] = useState('');
 
   const areaFiles = allFiles.filter((f) => f.bucket === 'areas');
   const otherProjects = allFiles.filter(
@@ -110,6 +117,36 @@ export function NoteMetaHeader({
 
   const handleRemoveMilestone = (id: string) => {
     onChangeMeta({ milestones: milestones.filter((m) => m.id !== id) });
+  };
+
+  const handleStartEditMilestone = (m: ProjectMilestone) => {
+    setEditingMilestoneId(m.id);
+    setEditMilestoneTitle(m.title);
+    setEditMilestoneDate(m.date);
+  };
+
+  const handleSaveEditMilestone = (id: string) => {
+    if (!editMilestoneTitle.trim() || !editMilestoneDate) return;
+    onChangeMeta({
+      milestones: milestones
+        .map((m) =>
+          m.id === id
+            ? { ...m, title: editMilestoneTitle.trim(), date: editMilestoneDate }
+            : m
+        )
+        .sort((a, b) => a.date.localeCompare(b.date)),
+    });
+    setEditingMilestoneId(null);
+  };
+
+  const handleCommitEditTag = (oldTag: string) => {
+    const nextTag = editTagDraft.trim().replace(/^#/, '');
+    setEditingTag(null);
+    if (!nextTag || nextTag === oldTag) return;
+    const nextTags = Array.from(
+      new Set(tags.map((t) => (t === oldTag ? nextTag : t)))
+    );
+    onChangeMeta({ tags: nextTags });
   };
 
   const handleToggleDependency = (projId: string) => {
@@ -338,21 +375,47 @@ export function NoteMetaHeader({
       {/* 標籤列 */}
       <div className="flex flex-wrap items-center gap-1.5 text-xs">
         <Tag className="w-3.5 h-3.5 text-stone-400" />
-        {tags.map((t) => (
-          <span
-            key={t}
-            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-stone-100 text-stone-700 text-[11px]"
-          >
-            #{t}
-            <button
-              type="button"
-              onClick={() => handleRemoveTag(t)}
-              className="text-stone-400 hover:text-red-600 cursor-pointer"
+        {tags.map((t) =>
+          editingTag === t ? (
+            <input
+              key={t}
+              type="text"
+              value={editTagDraft}
+              onChange={(e) => setEditTagDraft(e.target.value)}
+              onBlur={() => handleCommitEditTag(t)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') handleCommitEditTag(t);
+                if (e.key === 'Escape') setEditingTag(null);
+              }}
+              autoFocus
+              className="text-[11px] border border-amber-500 rounded-full px-2 py-0.5 w-24 focus:outline-none"
+            />
+          ) : (
+            <span
+              key={t}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-stone-100 text-stone-700 text-[11px]"
             >
-              <X className="w-3 h-3" />
-            </button>
-          </span>
-        ))}
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingTag(t);
+                  setEditTagDraft(t);
+                }}
+                className="hover:text-amber-800 cursor-pointer"
+                title="點擊編輯標籤"
+              >
+                #{t}
+              </button>
+              <button
+                type="button"
+                onClick={() => handleRemoveTag(t)}
+                className="text-stone-400 hover:text-red-600 cursor-pointer"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            </span>
+          )
+        )}
         <input
           type="text"
           value={tagInput}
@@ -457,43 +520,95 @@ export function NoteMetaHeader({
 
             {showMilestones && (
               <div className="mt-2 space-y-1.5 pl-1">
-                {milestones.map((m) => (
-                  <div
-                    key={m.id}
-                    className="flex items-center justify-between gap-2 bg-white border border-stone-200 rounded px-2 py-1"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => handleToggleMilestone(m.id)}
-                      className="flex items-center gap-1.5 text-left min-w-0 flex-1 cursor-pointer"
+                {milestones.map((m) =>
+                  editingMilestoneId === m.id ? (
+                    <div
+                      key={m.id}
+                      className="flex items-center gap-1.5 bg-amber-50/70 border border-amber-200 rounded px-2 py-1"
                     >
-                      {m.done ? (
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                      ) : (
-                        <Circle className="w-3.5 h-3.5 text-stone-400 shrink-0" />
-                      )}
-                      <span
-                        className={`truncate ${
-                          m.done ? 'line-through text-stone-400' : 'text-stone-800'
-                        }`}
-                      >
-                        {m.title}
-                      </span>
-                    </button>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <span className="text-[10px] text-stone-400">
-                        {m.date}
-                      </span>
+                      <input
+                        type="text"
+                        value={editMilestoneTitle}
+                        onChange={(e) => setEditMilestoneTitle(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') handleSaveEditMilestone(m.id);
+                          if (e.key === 'Escape') setEditingMilestoneId(null);
+                        }}
+                        autoFocus
+                        className="flex-1 px-2 py-0.5 text-[11px] bg-white border border-stone-200 rounded focus:outline-none focus:border-amber-600"
+                      />
+                      <input
+                        type="date"
+                        value={editMilestoneDate}
+                        onChange={(e) => setEditMilestoneDate(e.target.value)}
+                        className="px-1.5 py-0.5 text-[11px] bg-white border border-stone-200 rounded"
+                      />
                       <button
                         type="button"
-                        onClick={() => handleRemoveMilestone(m.id)}
-                        className="text-stone-400 hover:text-red-600 cursor-pointer"
+                        onClick={() => handleSaveEditMilestone(m.id)}
+                        className="p-1 bg-stone-900 text-white rounded cursor-pointer"
+                        title="儲存修改"
                       >
-                        <Trash2 className="w-3 h-3" />
+                        <Check className="w-3 h-3" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditingMilestoneId(null)}
+                        className="p-1 text-stone-400 hover:text-stone-700 rounded cursor-pointer"
+                        title="取消"
+                      >
+                        <X className="w-3 h-3" />
                       </button>
                     </div>
-                  </div>
-                ))}
+                  ) : (
+                    <div
+                      key={m.id}
+                      className="flex items-center justify-between gap-2 bg-white border border-stone-200 rounded px-2 py-1"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => handleToggleMilestone(m.id)}
+                        className="flex items-center gap-1.5 text-left min-w-0 flex-1 cursor-pointer"
+                      >
+                        {m.done ? (
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        ) : (
+                          <Circle className="w-3.5 h-3.5 text-stone-400 shrink-0" />
+                        )}
+                        <span
+                          className={`truncate ${
+                            m.done
+                              ? 'line-through text-stone-400'
+                              : 'text-stone-800'
+                          }`}
+                        >
+                          {m.title}
+                        </span>
+                      </button>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span className="text-[10px] text-stone-400">
+                          {m.date}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleStartEditMilestone(m)}
+                          className="text-stone-400 hover:text-amber-700 cursor-pointer"
+                          title="編輯里程碑"
+                        >
+                          <Pencil className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveMilestone(m.id)}
+                          className="text-stone-400 hover:text-red-600 cursor-pointer"
+                          title="刪除里程碑"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      </div>
+                    </div>
+                  )
+                )}
 
                 <div className="flex items-center gap-1.5">
                   <input

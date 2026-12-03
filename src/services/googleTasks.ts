@@ -114,19 +114,36 @@ export async function updateTaskDue(
   taskId: string,
   dueDate: string
 ): Promise<GoogleTaskItem> {
+  return updateTaskDetails(token, taskListId, taskId, { dueDate });
+}
+
+export async function updateTaskDetails(
+  token: string,
+  taskListId: string,
+  taskId: string,
+  patch: { title?: string; dueDate?: string | null }
+): Promise<GoogleTaskItem> {
+  const payload: Record<string, unknown> = {};
+  if (patch.title !== undefined) {
+    payload.title = patch.title;
+  }
+  if (patch.dueDate !== undefined) {
+    payload.due = patch.dueDate
+      ? new Date(`${patch.dueDate}T00:00:00.000Z`).toISOString()
+      : null;
+  }
+
   const res = await googleFetch(
     `${TASKS_API}/lists/${encodeURIComponent(taskListId)}/tasks/${encodeURIComponent(taskId)}`,
     token,
     {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        due: new Date(`${dueDate}T00:00:00.000Z`).toISOString(),
-      }),
+      body: JSON.stringify(payload),
     }
   );
   if (!res.ok) {
-    throw new Error(`更新任務到期日失敗 (${res.status})`);
+    throw new Error(`更新任務內容失敗 (${res.status})`);
   }
   return (await res.json()) as GoogleTaskItem;
 }

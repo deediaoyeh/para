@@ -378,6 +378,7 @@ export function App() {
     }
   };
 
+
   const handleUpdateSpecificFileMeta = useCallback(
     async (targetFile: ParaDriveFile, patch: Partial<ParaNoteMeta>) => {
       if (!token) return;
@@ -638,6 +639,7 @@ export function App() {
     }
   };
 
+
   const handleImportGoogleDocToInbox = async (
     title: string,
     htmlBody: string,
@@ -694,6 +696,7 @@ export function App() {
     }
   };
 
+
   const handleMarkAreaReviewed = async (areaFile: ParaDriveFile) => {
     if (!token) return;
     const todayStr = new Date().toISOString().slice(0, 10);
@@ -725,6 +728,7 @@ export function App() {
     }
   };
 
+
   const handleMoveBucket = async (target: ParaBucket) => {
     if (!token || !folderMap || !activeFile || activeFile.bucket === target) {
       return;
@@ -742,6 +746,31 @@ export function App() {
       );
       setActiveFile(updated);
       setActiveBucket(target);
+    } catch (err) {
+      handleApiError(err);
+    }
+  };
+
+
+  const handleRenameActiveFile = async (newTitle: string) => {
+    if (!token || !activeFile) return;
+    const ext = activeFile.isHtml
+      ? '.html'
+      : activeFile.isMarkdown
+      ? '.md'
+      : '';
+    const nextFileName =
+      ext && !newTitle.toLowerCase().endsWith(ext)
+        ? `${newTitle}${ext}`
+        : newTitle;
+    try {
+      await driveApi.renameDriveFile(token, activeFile.id, nextFileName);
+      const updated = { ...activeFile, name: nextFileName };
+      setFiles((prev) =>
+        prev.map((f) => (f.id === activeFile.id ? updated : f))
+      );
+      setActiveFile(updated);
+      setLastSyncedAt(new Date());
     } catch (err) {
       handleApiError(err);
     }
@@ -782,6 +811,7 @@ export function App() {
       handleApiError(err);
     }
   };
+
 
   const handleUpdateMetaAndSave = async (patch: Partial<ParaNoteMeta>) => {
     const nextMeta = { ...noteMeta, ...patch };
@@ -1444,6 +1474,7 @@ export function App() {
                     saveCurrentNote(undefined, overrideHtml)
                   }
                   onMoveBucket={handleMoveBucket}
+                  onRenameFile={handleRenameActiveFile}
                   onTrash={handleTrashActiveFile}
                   onOpenFile={(f) => void openFile(f)}
                   onCreateProjectFromArea={handleCreateProjectFromArea}
@@ -1468,6 +1499,7 @@ export function App() {
                   }}
                   onSave={() => saveCurrentNote()}
                   onMoveBucket={handleMoveBucket}
+                  onRenameFile={handleRenameActiveFile}
                   onTrash={handleTrashActiveFile}
                   onOpenFile={(f) => void openFile(f)}
                   onCreateProjectFromArea={handleCreateProjectFromArea}

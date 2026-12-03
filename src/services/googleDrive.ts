@@ -388,16 +388,16 @@ export async function renameDriveFile(
   token: string,
   fileId: string,
   newName: string
-): Promise<void> {
-  const normalizedName = newName.endsWith('.md') ? newName : `${newName}.md`;
+): Promise<string> {
   const res = await googleFetch(`${DRIVE_API}/files/${fileId}`, token, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name: normalizedName }),
+    body: JSON.stringify({ name: newName }),
   });
   if (!res.ok) {
     throw new Error(`重新命名失敗 (${res.status})`);
   }
+  return newName;
 }
 
 export async function trashDriveFile(

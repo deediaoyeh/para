@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   BookOpen,
   Calendar,
+  Check,
   CheckCircle2,
   Circle,
   Clock,
@@ -12,8 +13,10 @@ import {
   ListTodo,
   Loader2,
   Paperclip,
+  Pencil,
   Plus,
   Trash2,
+  X,
 } from 'lucide-react';
 import type {
   GoogleCalendarEvent,
@@ -66,6 +69,9 @@ export function TasksCalendarPanel({
   const [isLoadingTasks, setIsLoadingTasks] = useState(false);
   const [isSyncingCal, setIsSyncingCal] = useState(false);
   const [deletingAssetId, setDeletingAssetId] = useState<string | null>(null);
+  const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
+  const [editTaskTitle, setEditTaskTitle] = useState('');
+  const [editTaskDue, setEditTaskDue] = useState('');
 
   const assets = useMemo(() => {
     if (!activeFile) {
@@ -236,6 +242,35 @@ export function TasksCalendarPanel({
     }
   };
 
+  const handleStartEditTask = (task: GoogleTaskItem) => {
+    setEditingTaskId(task.id);
+    setEditTaskTitle(task.title);
+    setEditTaskDue(task.due ? task.due.slice(0, 10) : '');
+  };
+
+  const handleSaveEditTask = async (taskId: string) => {
+    if (!selectedListId || !editTaskTitle.trim()) return;
+    try {
+      const updated = await tasksApi.updateTaskDetails(
+        token,
+        selectedListId,
+        taskId,
+        {
+          title: editTaskTitle.trim(),
+          dueDate: editTaskDue ? editTaskDue : null,
+        }
+      );
+      const next = tasks.map((t) => (t.id === taskId ? updated : t));
+      setTasks(next);
+      if (meta.taskListId === selectedListId) {
+        onTasksLoaded?.(next);
+      }
+      setEditingTaskId(null);
+    } catch (err) {
+      onAuthError(err);
+    }
+  };
+
   const handleSyncDeadlineToCalendar = async () => {
     if (!activeFile || !meta.deadline) return;
     setIsSyncingCal(true);
@@ -349,6 +384,51 @@ export function TasksCalendarPanel({
           ) : (
             tasks.map((task) => {
               const done = task.status === 'completed';
+              const isEditing = editingTaskId === task.id;
+              if (isEditing) {
+                return (
+                  <div
+                    key={task.id}
+                    className="p-2 rounded-lg bg-amber-50/70 border border-amber-200 space-y-1.5 text-xs"
+                  >
+                    <input
+                      type="text"
+                      value={editTaskTitle}
+                      onChange={(e) => setEditTaskTitle(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') void handleSaveEditTask(task.id);
+                        if (e.key === 'Escape') setEditingTaskId(null);
+                      }}
+                      autoFocus
+                      className="w-full px-2 py-1 bg-white border border-stone-200 rounded focus:outline-none focus:border-amber-600"
+                    />
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="date"
+                        value={editTaskDue}
+                        onChange={(e) => setEditTaskDue(e.target.value)}
+                        className="flex-1 px-1.5 py-0.5 text-[11px] bg-white border border-stone-200 rounded"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => void handleSaveEditTask(task.id)}
+                        className="p-1 bg-stone-900 text-white rounded cursor-pointer"
+                        title="儲存修改"
+                      >
+                        <Check className="w-3 h-3" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditingTaskId(null)}
+                        className="p-1 text-stone-500 hover:text-stone-800 rounded cursor-pointer"
+                        title="取消"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              }
               return (
                 <div
                   key={task.id}
@@ -378,13 +458,22 @@ export function TasksCalendarPanel({
                       </div>
                     )}
                   </div>
-                  <button
-                    onClick={() => void handleDeleteTask(task.id)}
-                    className="opacity-0 group-hover:opacity-100 text-stone-400 hover:text-red-600 p-0.5 cursor-pointer"
-                    title="刪除任務"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                  <div className="opacity-0 group-hover:opacity-100 flex items-center gap-0.5 shrink-0">
+                    <button
+                      onClick={() => handleStartEditTask(task)}
+                      className="text-stone-400 hover:text-amber-700 p-0.5 cursor-pointer"
+                      title="編輯任務"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      onClick={() => void handleDeleteTask(task.id)}
+                      className="text-stone-400 hover:text-red-600 p-0.5 cursor-pointer"
+                      title="刪除任務"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
               );
             })

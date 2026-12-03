@@ -3,6 +3,7 @@ import {
   Archive,
   Bold,
   BookOpen,
+  Check,
   Code2,
   Eye,
   Film,
@@ -18,12 +19,14 @@ import {
   Mic,
   MicOff,
   Paperclip,
+  Pencil,
   Quote,
   RemoveFormatting,
   Save,
   Strikethrough,
   Trash2,
   Underline,
+  X,
 } from 'lucide-react';
 import {
   PARA_BUCKETS,
@@ -55,6 +58,7 @@ interface HtmlInboxEditorProps {
   onChangeMeta: (patch: Partial<ParaNoteMeta>) => void;
   onSave: (overrideHtml?: string) => Promise<void>;
   onMoveBucket: (target: ParaBucket) => Promise<void>;
+  onRenameFile: (newTitle: string) => Promise<void>;
   onTrash: () => Promise<void>;
   onOpenFile: (file: ParaDriveFile) => void;
   onCreateProjectFromArea?: (areaName: string) => Promise<void>;
@@ -95,6 +99,7 @@ export function HtmlInboxEditor({
   onChangeMeta,
   onSave,
   onMoveBucket,
+  onRenameFile,
   onTrash,
   onOpenFile,
   onCreateProjectFromArea,
@@ -115,7 +120,26 @@ export function HtmlInboxEditor({
   const [showResourcePicker, setShowResourcePicker] = useState(false);
   const [resourceQuery, setResourceQuery] = useState('');
   const [isDictating, setIsDictating] = useState(false);
+  const [isEditingTitle, setIsEditingTitle] = useState(false);
+  const [titleDraft, setTitleDraft] = useState('');
   const speechRecRef = useRef<{ stop: () => void } | null>(null);
+
+  useEffect(() => {
+    setIsEditingTitle(false);
+    setTitleDraft(stripFileExtension(file.name));
+  }, [file.id, file.name]);
+
+  const commitTitleRename = async () => {
+    const trimmed = titleDraft.trim();
+    const current = stripFileExtension(file.name);
+    if (!trimmed || trimmed === current) {
+      setIsEditingTitle(false);
+      setTitleDraft(current);
+      return;
+    }
+    await onRenameFile(trimmed);
+    setIsEditingTitle(false);
+  };
 
   const hasSpeechSupport = Boolean(getSpeechRecognitionCtor());
   const resourceFiles = useMemo(
@@ -458,9 +482,60 @@ export function HtmlInboxEditor({
       <div className="px-5 py-3 border-b border-stone-200 flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
-            <h2 className="text-base font-bold text-stone-900 truncate">
-              {file.name.replace(/\.html?$/i, '')}
-            </h2>
+            {isEditingTitle ? (
+              <div className="flex items-center gap-1.5 flex-1 min-w-0">
+                <input
+                  type="text"
+                  value={titleDraft}
+                  onChange={(e) => setTitleDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') void commitTitleRename();
+                    if (e.key === 'Escape') {
+                      setIsEditingTitle(false);
+                      setTitleDraft(stripFileExtension(file.name));
+                    }
+                  }}
+                  autoFocus
+                  className="flex-1 min-w-0 px-2 py-0.5 text-sm font-bold text-stone-900 border border-amber-500 rounded-md focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => void commitTitleRename()}
+                  className="p-1 text-emerald-700 hover:bg-emerald-50 rounded cursor-pointer"
+                  title="儲存標題"
+                >
+                  <Check className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsEditingTitle(false);
+                    setTitleDraft(stripFileExtension(file.name));
+                  }}
+                  className="p-1 text-stone-400 hover:text-stone-700 rounded cursor-pointer"
+                  title="取消"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            ) : (
+              <>
+                <h2 className="text-base font-bold text-stone-900 truncate">
+                  {stripFileExtension(file.name)}
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTitleDraft(stripFileExtension(file.name));
+                    setIsEditingTitle(true);
+                  }}
+                  className="p-1 text-stone-400 hover:text-amber-700 rounded hover:bg-stone-100 cursor-pointer shrink-0"
+                  title="編輯標題"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                </button>
+              </>
+            )}
             <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-medium shrink-0">
               HTML 富文本
             </span>

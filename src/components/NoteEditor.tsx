@@ -1,15 +1,18 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import {
   Archive,
+  Check,
   Columns2,
   Eye,
   ExternalLink,
   FolderInput,
+  Pencil,
   PenLine,
   Save,
   Trash2,
+  X,
 } from 'lucide-react';
 import {
   PARA_BUCKETS,
@@ -17,6 +20,7 @@ import {
   type ParaDriveFile,
   type ParaNoteMeta,
 } from '../types/para';
+import { stripFileExtension } from '../utils/paraHelpers';
 import { NoteMetaHeader } from './NoteMetaHeader';
 
 interface NoteEditorProps {
@@ -31,6 +35,7 @@ interface NoteEditorProps {
   onChangeMeta: (patch: Partial<ParaNoteMeta>) => void;
   onSave: () => Promise<void>;
   onMoveBucket: (target: ParaBucket) => Promise<void>;
+  onRenameFile: (newTitle: string) => Promise<void>;
   onTrash: () => Promise<void>;
   onOpenFile: (file: ParaDriveFile) => void;
   onCreateProjectFromArea?: (areaName: string) => Promise<void>;
@@ -50,11 +55,32 @@ export function NoteEditor({
   onChangeMeta,
   onSave,
   onMoveBucket,
+  onRenameFile,
   onTrash,
   onOpenFile,
   onCreateProjectFromArea,
 }: NoteEditorProps) {
   const [viewMode, setViewMode] = useState<ViewMode>('split');
+  const [isEditingTitle, setIsEditingTitle] = useState(false);
+  const [titleDraft, setTitleDraft] = useState('');
+
+  useEffect(() => {
+    setIsEditingTitle(false);
+    setTitleDraft(file ? stripFileExtension(file.name) : '');
+  }, [file?.id, file?.name]);
+
+  const commitTitleRename = async () => {
+    if (!file) return;
+    const trimmed = titleDraft.trim();
+    const current = stripFileExtension(file.name);
+    if (!trimmed || trimmed === current) {
+      setIsEditingTitle(false);
+      setTitleDraft(current);
+      return;
+    }
+    await onRenameFile(trimmed);
+    setIsEditingTitle(false);
+  };
 
   if (!file) {
     return (
@@ -106,9 +132,62 @@ export function NoteEditor({
       {/* Top Toolbar */}
       <div className="px-5 py-3 border-b border-stone-200 flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0 flex-1">
-          <h2 className="text-base font-bold text-stone-900 truncate">
-            {file.name.replace(/\.md$/i, '')}
-          </h2>
+          <div className="flex items-center gap-2">
+            {isEditingTitle ? (
+              <div className="flex items-center gap-1.5 flex-1 min-w-0">
+                <input
+                  type="text"
+                  value={titleDraft}
+                  onChange={(e) => setTitleDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') void commitTitleRename();
+                    if (e.key === 'Escape') {
+                      setIsEditingTitle(false);
+                      setTitleDraft(stripFileExtension(file.name));
+                    }
+                  }}
+                  autoFocus
+                  className="flex-1 min-w-0 px-2 py-0.5 text-sm font-bold text-stone-900 border border-amber-500 rounded-md focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => void commitTitleRename()}
+                  className="p-1 text-emerald-700 hover:bg-emerald-50 rounded cursor-pointer"
+                  title="儲存標題"
+                >
+                  <Check className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsEditingTitle(false);
+                    setTitleDraft(stripFileExtension(file.name));
+                  }}
+                  className="p-1 text-stone-400 hover:text-stone-700 rounded cursor-pointer"
+                  title="取消"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            ) : (
+              <>
+                <h2 className="text-base font-bold text-stone-900 truncate">
+                  {stripFileExtension(file.name)}
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTitleDraft(stripFileExtension(file.name));
+                    setIsEditingTitle(true);
+                  }}
+                  className="p-1 text-stone-400 hover:text-amber-700 rounded hover:bg-stone-100 cursor-pointer shrink-0"
+                  title="編輯標題"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                </button>
+              </>
+            )}
+          </div>
           <NoteMetaHeader
             file={file}
             meta={meta}
