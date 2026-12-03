@@ -23,12 +23,15 @@ import type {
   GoogleCalendarEvent,
   GoogleTaskItem,
   GoogleTaskList,
+  NoteAttachmentItem,
+  ParaBucket,
   ParaDriveFile,
   ParaNoteMeta,
 } from '../types/para';
 import * as tasksApi from '../services/googleTasks';
 import * as calendarApi from '../services/googleCalendar';
 import { extractAllNoteAssets } from '../utils/htmlAttachments';
+import { stripFileExtension } from '../utils/paraHelpers';
 
 interface TasksCalendarPanelProps {
   token: string;
@@ -37,8 +40,18 @@ interface TasksCalendarPanelProps {
   meta: ParaNoteMeta;
   noteBody: string;
   allFiles: ParaDriveFile[];
+  metaMap: Record<string, ParaNoteMeta>;
   onOpenFile: (file: ParaDriveFile) => void;
   onDeleteDriveAsset?: (fileId: string, label: string) => Promise<void>;
+  onMoveDriveAsset?: (
+    asset: {
+      id: string;
+      label: string;
+      kind: NoteAttachmentItem['kind'];
+      url: string;
+    },
+    targetNoteId: string
+  ) => Promise<void>;
   onUpdateMeta: (patch: Partial<ParaNoteMeta>) => Promise<void>;
   onTasksProgressChange?: (completed: number, total: number) => void;
   onTasksLoaded?: (tasks: GoogleTaskItem[]) => void;
@@ -52,8 +65,10 @@ export function TasksCalendarPanel({
   meta,
   noteBody,
   allFiles,
+  metaMap,
   onOpenFile,
   onDeleteDriveAsset,
+  onMoveDriveAsset,
   onUpdateMeta,
   onTasksProgressChange,
   onTasksLoaded,
@@ -70,6 +85,16 @@ export function TasksCalendarPanel({
   const [isLoadingTasks, setIsLoadingTasks] = useState(false);
   const [isSyncingCal, setIsSyncingCal] = useState(false);
   const [deletingAssetId, setDeletingAssetId] = useState<string | null>(null);
+  const [movingAsset, setMovingAsset] = useState<{
+    id: string;
+    label: string;
+    kind: NoteAttachmentItem['kind'];
+    url: string;
+  } | null>(null);
+  const [assetTargetBucket, setAssetTargetBucket] =
+    useState<ParaBucket>('projects');
+  const [assetTargetNoteId, setAssetTargetNoteId] = useState('');
+  const [isMovingAssetBusy, setIsMovingAssetBusy] = useState(false);
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
   const [editTaskTitle, setEditTaskTitle] = useState('');
   const [editTaskDue, setEditTaskDue] = useState('');
@@ -101,6 +126,46 @@ export function TasksCalendarPanel({
       await onDeleteDriveAsset(fileId, label);
     } finally {
       setDeletingAssetId(null);
+    }
+  };
+
+  // 依目標分類整理「頂層主項目 + 縮排子項目」選項，供附件移動選擇
+  const assetTargetOptions = useMemo(() => {
+    const bucketItems = allFiles.filter((f) => f.bucket === assetTargetBucket);
+    const parents = bucketItems.filter(
+      (f) =>
+        !metaMap[f.id]?.parentId ||
+        !bucketItems.some((p) => p.id === metaMap[f.id]?.parentId)
+    );
+    const ordered: { id: string; label: string }[] = [];
+    parents.forEach((p) => {
+      if (p.id !== activeFile?.id) {
+        ordered.push({ id: p.id, label: stripFileExtension(p.name) });
+      }
+      const children = bucketItems.filter(
+        (c) => metaMap[c.id]?.parentId === p.id
+      );
+      children.forEach((c) => {
+        if (c.id !== activeFile?.id) {
+          ordered.push({
+            id: c.id,
+            label: `↳ ${stripFileExtension(c.name)}`,
+          });
+        }
+      });
+    });
+    return ordered;
+  }, [allFiles, metaMap, assetTargetBucket, activeFile?.id]);
+
+  const handleConfirmMoveAsset = async () => {
+    if (!onMoveDriveAsset || !movingAsset || !assetTargetNoteId) return;
+    setIsMovingAssetBusy(true);
+    try {
+      await onMoveDriveAsset(movingAsset, assetTargetNoteId);
+      setMovingAsset(null);
+      setAssetTargetNoteId('');
+    } finally {
+      setIsMovingAssetBusy(false);
     }
   };
 
@@ -597,6 +662,61 @@ export function TasksCalendarPanel({
         </div>
 
         <div className="flex-1 overflow-y-auto space-y-2.5 pr-0.5">
+          {movingAsset && (
+            <div className="p-2 rounded-lg bg-sky-50 border border-sky-200 space-y-1.5 text-[11px]">
+              <div className="font-semibold text-sky-900 truncate">
+                移動「{movingAsset.label}」至：
+              </div>
+              <div className="flex items-center gap-1">
+                <select
+                  value={assetTargetBucket}
+                  onChange={(e) => {
+                    setAssetTargetBucket(e.target.value as ParaBucket);
+                    setAssetTargetNoteId('');
+                  }}
+                  className="px-1.5 py-1 bg-white border border-stone-200 rounded text-[11px] text-stone-700"
+                >
+                  <option value="projects">1. 專案</option>
+                  <option value="areas">2. 領域</option>
+                  <option value="resources">3. 資源</option>
+                  <option value="inbox">收集箱</option>
+                </select>
+                <select
+                  value={assetTargetNoteId}
+                  onChange={(e) => setAssetTargetNoteId(e.target.value)}
+                  className="flex-1 min-w-0 px-1.5 py-1 bg-white border border-stone-200 rounded text-[11px] text-stone-700"
+                >
+                  <option value="">選擇主項目或子項目...</option>
+                  {assetTargetOptions.map((opt) => (
+                    <option key={opt.id} value={opt.id}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex items-center justify-end gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMovingAsset(null);
+                    setAssetTargetNoteId('');
+                  }}
+                  className="px-2 py-0.5 text-stone-500 hover:text-stone-800 cursor-pointer"
+                >
+                  取消
+                </button>
+                <button
+                  type="button"
+                  disabled={!assetTargetNoteId || isMovingAssetBusy}
+                  onClick={() => void handleConfirmMoveAsset()}
+                  className="px-2.5 py-0.5 bg-stone-900 hover:bg-stone-800 disabled:bg-stone-300 text-white rounded font-medium cursor-pointer"
+                >
+                  {isMovingAssetBusy ? '移動中...' : '確認移動'}
+                </button>
+              </div>
+            </div>
+          )}
+
           {!activeFile ? (
             <p className="text-[11px] text-stone-400 text-center py-3">
               請先於左側選擇一篇專案、領域或資源
@@ -637,6 +757,24 @@ export function TasksCalendarPanel({
                         >
                           <ExternalLink className="w-3 h-3" />
                         </a>
+                        {img.id && onMoveDriveAsset && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setMovingAsset({
+                                id: img.id!,
+                                label: img.label,
+                                kind: 'image',
+                                url: img.url,
+                              });
+                              setAssetTargetNoteId('');
+                            }}
+                            className="text-stone-400 hover:text-sky-700 p-0.5 cursor-pointer"
+                            title="移動圖片至其他專案 / 領域 / 資源或其子項目"
+                          >
+                            <ArrowRightLeft className="w-3 h-3" />
+                          </button>
+                        )}
                         {img.id && onDeleteDriveAsset && (
                           <button
                             type="button"
@@ -687,6 +825,24 @@ export function TasksCalendarPanel({
                         >
                           <ExternalLink className="w-3 h-3" />
                         </a>
+                        {vid.id && onMoveDriveAsset && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setMovingAsset({
+                                id: vid.id!,
+                                label: vid.label,
+                                kind: 'video',
+                                url: vid.url,
+                              });
+                              setAssetTargetNoteId('');
+                            }}
+                            className="text-stone-400 hover:text-sky-700 p-0.5 cursor-pointer"
+                            title="移動影片至其他專案 / 領域 / 資源或其子項目"
+                          >
+                            <ArrowRightLeft className="w-3 h-3" />
+                          </button>
+                        )}
                         {vid.id && onDeleteDriveAsset && (
                           <button
                             type="button"
@@ -737,6 +893,24 @@ export function TasksCalendarPanel({
                         >
                           <ExternalLink className="w-3 h-3" />
                         </a>
+                        {f.id && onMoveDriveAsset && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setMovingAsset({
+                                id: f.id!,
+                                label: f.label,
+                                kind: 'file',
+                                url: f.url,
+                              });
+                              setAssetTargetNoteId('');
+                            }}
+                            className="text-stone-400 hover:text-sky-700 p-0.5 cursor-pointer"
+                            title="移動檔案至其他專案 / 領域 / 資源或其子項目"
+                          >
+                            <ArrowRightLeft className="w-3 h-3" />
+                          </button>
+                        )}
                         {f.id && onDeleteDriveAsset && (
                           <button
                             type="button"

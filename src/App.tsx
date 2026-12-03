@@ -27,6 +27,7 @@ import {
 import {
   PARA_BUCKETS,
   type GoogleTaskItem,
+  type NoteAttachmentItem,
   type ParaBucket,
   type ParaDriveFile,
   type ParaFolderMap,
@@ -888,6 +889,102 @@ export function App() {
     [token, activeFile, noteBody, noteMeta, saveCurrentNote, handleApiError]
   );
 
+  const handleMoveDriveAssetToNote = useCallback(
+    async (
+      asset: {
+        id: string;
+        label: string;
+        kind: NoteAttachmentItem['kind'];
+        url: string;
+      },
+      targetNoteId: string
+    ) => {
+      if (!token || !activeFile || targetNoteId === activeFile.id) return;
+      const targetFile = files.find((f) => f.id === targetNoteId);
+      if (!targetFile) return;
+
+      try {
+        // 1. 取得完整附件資訊（若原本在 meta.attachments 則沿用，否則依目前資料補齊）
+        const existingItem = (noteMeta.attachments ?? []).find(
+          (a) => a.id === asset.id
+        );
+        const movingItem: NoteAttachmentItem = existingItem ?? {
+          id: asset.id,
+          name: asset.label,
+          kind: asset.kind,
+          mimeType:
+            asset.kind === 'image'
+              ? 'image/*'
+              : asset.kind === 'video'
+              ? 'video/*'
+              : 'application/octet-stream',
+          size: 0,
+          webViewLink: asset.url,
+        };
+
+        // 2. 寫入目標筆記（或子項目）的 meta.attachments
+        const targetRaw = await driveApi.readMarkdownFile(token, targetFile.id);
+        if (targetFile.isHtml) {
+          const { meta: tMeta, html: tHtml } = parseHtmlWithMeta(targetRaw);
+          const prevList = tMeta.attachments ?? [];
+          const nextList = prevList.some((a) => a.id === movingItem.id)
+            ? prevList
+            : [...prevList, movingItem];
+          const nextTargetMeta = { ...tMeta, attachments: nextList };
+          await driveApi.updateHtmlFile(
+            token,
+            targetFile.id,
+            serializeHtmlWithMeta(nextTargetMeta, tHtml)
+          );
+          setMetaMap((prev) => ({ ...prev, [targetFile.id]: nextTargetMeta }));
+        } else {
+          const { meta: tMeta, body: tBody } =
+            parseMarkdownWithFrontmatter(targetRaw);
+          const prevList = tMeta.attachments ?? [];
+          const nextList = prevList.some((a) => a.id === movingItem.id)
+            ? prevList
+            : [...prevList, movingItem];
+          const nextTargetMeta = { ...tMeta, attachments: nextList };
+          await driveApi.updateMarkdownFile(
+            token,
+            targetFile.id,
+            serializeMarkdownWithFrontmatter(nextTargetMeta, tBody)
+          );
+          setMetaMap((prev) => ({ ...prev, [targetFile.id]: nextTargetMeta }));
+        }
+
+        // 3. 從目前筆記移除該附件參照（保留雲端硬碟本體）
+        const nextSourceAttachments = (noteMeta.attachments ?? []).filter(
+          (a) => a.id !== asset.id
+        );
+        const nextSourceMeta = {
+          ...noteMeta,
+          attachments: nextSourceAttachments,
+        };
+        setNoteMeta(nextSourceMeta);
+        if (activeFile.isHtml) {
+          const nextHtml = removeDriveAttachmentFromHtml(noteBody, asset.id);
+          setNoteBody(nextHtml);
+          await saveCurrentNote(nextSourceMeta, nextHtml);
+        } else {
+          await saveCurrentNote(nextSourceMeta);
+        }
+        setLastSyncedAt(new Date());
+      } catch (err) {
+        handleApiError(err);
+      }
+    },
+    [
+      token,
+      activeFile,
+      files,
+      noteBody,
+      noteMeta,
+      saveCurrentNote,
+      handleApiError,
+    ]
+  );
+
   const resourceTagOptions = useMemo(() => {
     const tagSet = new Set<string>();
     files
@@ -1635,8 +1732,10 @@ export function App() {
             meta={noteMeta}
             noteBody={noteBody}
             allFiles={files}
+            metaMap={metaMap}
             onOpenFile={(f) => void openFile(f)}
             onDeleteDriveAsset={handleDeleteDriveAssetFromSidebar}
+            onMoveDriveAsset={handleMoveDriveAssetToNote}
             onUpdateMeta={handleUpdateMetaAndSave}
             onTasksProgressChange={handleTasksProgressChange}
             onTasksLoaded={setActiveProjectTasks}

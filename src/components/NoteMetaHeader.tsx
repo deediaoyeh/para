@@ -79,12 +79,26 @@ export function NoteMetaHeader({
     useState<ParaBucket>('projects');
   const [triageParentId, setTriageParentId] = useState('');
 
-  const triageCandidates = allFiles.filter(
-    (f) =>
-      f.bucket === triageTargetBucket &&
-      f.id !== file.id &&
-      !metaMap[f.id]?.parentId
-  );
+  const triageCandidates = (() => {
+    const bucketItems = allFiles.filter(
+      (f) => f.bucket === triageTargetBucket && f.id !== file.id
+    );
+    const parents = bucketItems.filter(
+      (f) =>
+        !metaMap[f.id]?.parentId ||
+        !bucketItems.some((p) => p.id === metaMap[f.id]?.parentId)
+    );
+    const ordered: { id: string; label: string }[] = [];
+    parents.forEach((p) => {
+      ordered.push({ id: p.id, label: stripFileExtension(p.name) });
+      bucketItems
+        .filter((c) => metaMap[c.id]?.parentId === p.id)
+        .forEach((c) => {
+          ordered.push({ id: c.id, label: `↳ ${stripFileExtension(c.name)}` });
+        });
+    });
+    return ordered;
+  })();
 
   const parentFile = meta.parentId
     ? allFiles.find((f) => f.id === meta.parentId)
@@ -273,7 +287,7 @@ export function NoteMetaHeader({
               .filter((cand) => cand.id !== meta.parentId)
               .map((cand) => (
                 <option key={cand.id} value={cand.id}>
-                  {stripFileExtension(cand.name)}
+                  {cand.label}
                 </option>
               ))}
           </select>
