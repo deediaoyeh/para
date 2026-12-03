@@ -44,7 +44,10 @@ import {
   serializeMarkdownWithFrontmatter,
 } from './utils/frontmatter';
 import { parseHtmlWithMeta, serializeHtmlWithMeta } from './utils/htmlMeta';
-import { extractDriveAttachmentsFromHtml } from './utils/htmlAttachments';
+import {
+  extractDriveAttachmentsFromHtml,
+  removeDriveAttachmentFromHtml,
+} from './utils/htmlAttachments';
 import { LoginScreen } from './components/LoginScreen';
 import { SecurityGate } from './components/SecurityGate';
 import { NoteEditor } from './components/NoteEditor';
@@ -782,6 +785,27 @@ export function App() {
     await saveCurrentNote(nextMeta);
   };
 
+  const handleDeleteDriveAssetFromSidebar = useCallback(
+    async (fileId: string, label: string) => {
+      if (!token || !activeFile) return;
+      const confirmed = window.confirm(
+        `確定刪除「${label}」並永久清除 Google 雲端硬碟中的對應檔案？（此動作無法復原，可立即釋放雲端空間）`
+      );
+      if (!confirmed) return;
+      try {
+        await driveApi.deleteDriveFilePermanently(token, fileId);
+        if (activeFile.isHtml) {
+          const nextHtml = removeDriveAttachmentFromHtml(noteBody, fileId);
+          setNoteBody(nextHtml);
+          await saveCurrentNote(undefined, nextHtml);
+        }
+      } catch (err) {
+        handleApiError(err);
+      }
+    },
+    [token, activeFile, noteBody, saveCurrentNote, handleApiError]
+  );
+
   const resourceTagOptions = useMemo(() => {
     const tagSet = new Set<string>();
     files
@@ -1449,6 +1473,10 @@ export function App() {
             syncTick={syncTick}
             activeFile={activeFile}
             meta={noteMeta}
+            noteBody={noteBody}
+            allFiles={files}
+            onOpenFile={(f) => void openFile(f)}
+            onDeleteDriveAsset={handleDeleteDriveAssetFromSidebar}
             onUpdateMeta={handleUpdateMetaAndSave}
             onTasksProgressChange={handleTasksProgressChange}
             onTasksLoaded={setActiveProjectTasks}

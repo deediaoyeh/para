@@ -1,11 +1,17 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
+  BookOpen,
   Calendar,
   CheckCircle2,
   Circle,
   Clock,
   ExternalLink,
+  Film,
+  Image as ImageIcon,
+  Link2,
   ListTodo,
+  Loader2,
+  Paperclip,
   Plus,
   Trash2,
 } from 'lucide-react';
@@ -18,12 +24,17 @@ import type {
 } from '../types/para';
 import * as tasksApi from '../services/googleTasks';
 import * as calendarApi from '../services/googleCalendar';
+import { extractAllNoteAssets } from '../utils/htmlAttachments';
 
 interface TasksCalendarPanelProps {
   token: string;
   syncTick: number;
   activeFile: ParaDriveFile | null;
   meta: ParaNoteMeta;
+  noteBody: string;
+  allFiles: ParaDriveFile[];
+  onOpenFile: (file: ParaDriveFile) => void;
+  onDeleteDriveAsset?: (fileId: string, label: string) => Promise<void>;
   onUpdateMeta: (patch: Partial<ParaNoteMeta>) => Promise<void>;
   onTasksProgressChange?: (completed: number, total: number) => void;
   onTasksLoaded?: (tasks: GoogleTaskItem[]) => void;
@@ -35,6 +46,10 @@ export function TasksCalendarPanel({
   syncTick,
   activeFile,
   meta,
+  noteBody,
+  allFiles,
+  onOpenFile,
+  onDeleteDriveAsset,
   onUpdateMeta,
   onTasksProgressChange,
   onTasksLoaded,
@@ -50,6 +65,34 @@ export function TasksCalendarPanel({
   );
   const [isLoadingTasks, setIsLoadingTasks] = useState(false);
   const [isSyncingCal, setIsSyncingCal] = useState(false);
+  const [deletingAssetId, setDeletingAssetId] = useState<string | null>(null);
+
+  const assets = useMemo(() => {
+    if (!activeFile) {
+      return { images: [], videos: [], files: [], links: [] };
+    }
+    return extractAllNoteAssets(
+      noteBody,
+      activeFile.isHtml,
+      meta.sourceUrl
+    );
+  }, [activeFile, noteBody, meta.sourceUrl]);
+
+  const totalAssetsCount =
+    assets.images.length +
+    assets.videos.length +
+    assets.files.length +
+    assets.links.length;
+
+  const handleDeleteAsset = async (fileId: string, label: string) => {
+    if (!onDeleteDriveAsset || deletingAssetId) return;
+    setDeletingAssetId(fileId);
+    try {
+      await onDeleteDriveAsset(fileId, label);
+    } finally {
+      setDeletingAssetId(null);
+    }
+  };
 
   // Load all TaskLists and upcoming Calendar events on mount
   useEffect(() => {
@@ -238,7 +281,7 @@ export function TasksCalendarPanel({
   return (
     <aside className="w-80 border-l border-stone-200 bg-white flex flex-col h-full shrink-0">
       {/* Tasks Section */}
-      <div className="p-4 border-b border-stone-200 flex-1 flex flex-col min-h-0">
+      <div className="p-4 border-b border-stone-200 flex-1 flex flex-col min-h-[180px]">
         <div className="flex items-center justify-between mb-3">
           <div className="flex items-center gap-1.5 text-xs font-semibold text-stone-700">
             <ListTodo className="w-4 h-4 text-amber-700" />
@@ -348,8 +391,233 @@ export function TasksCalendarPanel({
         </div>
       </div>
 
+      {/* 本篇附加內容總覽（圖片 / 影片 / 檔案 / 連結與引用） */}
+      <div className="p-4 border-b border-stone-200 bg-amber-50/25 max-h-60 flex flex-col min-h-[120px]">
+        <div className="flex items-center justify-between mb-2">
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-stone-700">
+            <Paperclip className="w-4 h-4 text-amber-700" />
+            本篇附加內容總覽
+          </div>
+          <span className="text-[11px] px-1.5 py-0.2 rounded-full bg-amber-100 text-amber-900 font-medium">
+            {totalAssetsCount}
+          </span>
+        </div>
+
+        <div className="flex-1 overflow-y-auto space-y-2.5 pr-0.5">
+          {!activeFile ? (
+            <p className="text-[11px] text-stone-400 text-center py-3">
+              請先於左側選擇一篇專案、領域或資源
+            </p>
+          ) : totalAssetsCount === 0 ? (
+            <p className="text-[11px] text-stone-400 text-center py-3">
+              本篇尚無附加圖片、檔案或連結
+            </p>
+          ) : (
+            <>
+              {assets.images.length > 0 && (
+                <div className="space-y-1">
+                  <div className="text-[10px] font-semibold text-stone-500 flex items-center gap-1">
+                    <ImageIcon className="w-3 h-3 text-amber-700" />
+                    圖片（{assets.images.length}）
+                  </div>
+                  {assets.images.map((img, i) => (
+                    <div
+                      key={img.id ?? `img-${i}`}
+                      className="flex items-center justify-between gap-1.5 bg-white border border-stone-200/90 rounded-md px-2 py-1 text-[11px]"
+                    >
+                      <a
+                        href={img.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="truncate text-stone-700 hover:text-amber-700 flex-1"
+                        title={img.label}
+                      >
+                        {img.label}
+                      </a>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <a
+                          href={img.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-stone-400 hover:text-stone-700 p-0.5"
+                          title="開啟圖片"
+                        >
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                        {img.id && onDeleteDriveAsset && (
+                          <button
+                            type="button"
+                            disabled={Boolean(deletingAssetId)}
+                            onClick={() => void handleDeleteAsset(img.id!, img.label)}
+                            className="text-stone-400 hover:text-red-600 p-0.5 cursor-pointer"
+                            title="刪除並移除雲端硬碟圖片"
+                          >
+                            {deletingAssetId === img.id ? (
+                              <Loader2 className="w-3 h-3 animate-spin text-red-600" />
+                            ) : (
+                              <Trash2 className="w-3 h-3" />
+                            )}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {assets.videos.length > 0 && (
+                <div className="space-y-1">
+                  <div className="text-[10px] font-semibold text-stone-500 flex items-center gap-1">
+                    <Film className="w-3 h-3 text-amber-700" />
+                    影片（{assets.videos.length}）
+                  </div>
+                  {assets.videos.map((vid, i) => (
+                    <div
+                      key={vid.id ?? `vid-${i}`}
+                      className="flex items-center justify-between gap-1.5 bg-white border border-stone-200/90 rounded-md px-2 py-1 text-[11px]"
+                    >
+                      <a
+                        href={vid.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="truncate text-stone-700 hover:text-amber-700 flex-1"
+                        title={vid.label}
+                      >
+                        {vid.label}
+                      </a>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <a
+                          href={vid.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-stone-400 hover:text-stone-700 p-0.5"
+                        >
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                        {vid.id && onDeleteDriveAsset && (
+                          <button
+                            type="button"
+                            disabled={Boolean(deletingAssetId)}
+                            onClick={() => void handleDeleteAsset(vid.id!, vid.label)}
+                            className="text-stone-400 hover:text-red-600 p-0.5 cursor-pointer"
+                            title="刪除並移除雲端硬碟影片"
+                          >
+                            {deletingAssetId === vid.id ? (
+                              <Loader2 className="w-3 h-3 animate-spin text-red-600" />
+                            ) : (
+                              <Trash2 className="w-3 h-3" />
+                            )}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {assets.files.length > 0 && (
+                <div className="space-y-1">
+                  <div className="text-[10px] font-semibold text-stone-500 flex items-center gap-1">
+                    <Paperclip className="w-3 h-3 text-amber-700" />
+                    附加檔案（{assets.files.length}）
+                  </div>
+                  {assets.files.map((f, i) => (
+                    <div
+                      key={f.id ?? `file-${i}`}
+                      className="flex items-center justify-between gap-1.5 bg-white border border-stone-200/90 rounded-md px-2 py-1 text-[11px]"
+                    >
+                      <a
+                        href={f.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="truncate text-stone-700 hover:text-amber-700 flex-1"
+                        title={f.label}
+                      >
+                        {f.label}
+                      </a>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <a
+                          href={f.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-stone-400 hover:text-stone-700 p-0.5"
+                        >
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                        {f.id && onDeleteDriveAsset && (
+                          <button
+                            type="button"
+                            disabled={Boolean(deletingAssetId)}
+                            onClick={() => void handleDeleteAsset(f.id!, f.label)}
+                            className="text-stone-400 hover:text-red-600 p-0.5 cursor-pointer"
+                            title="刪除並移除雲端硬碟檔案"
+                          >
+                            {deletingAssetId === f.id ? (
+                              <Loader2 className="w-3 h-3 animate-spin text-red-600" />
+                            ) : (
+                              <Trash2 className="w-3 h-3" />
+                            )}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {assets.links.length > 0 && (
+                <div className="space-y-1">
+                  <div className="text-[10px] font-semibold text-stone-500 flex items-center gap-1">
+                    <Link2 className="w-3 h-3 text-amber-700" />
+                    連結與引用（{assets.links.length}）
+                  </div>
+                  {assets.links.map((lnk, i) => {
+                    const targetNote = lnk.noteId
+                      ? allFiles.find((f) => f.id === lnk.noteId)
+                      : undefined;
+                    if (targetNote) {
+                      return (
+                        <button
+                          key={`lnk-${i}`}
+                          type="button"
+                          onClick={() => onOpenFile(targetNote)}
+                          className="w-full flex items-center justify-between gap-1.5 bg-white border border-stone-200/90 hover:border-amber-500 rounded-md px-2 py-1 text-[11px] text-left cursor-pointer"
+                        >
+                          <span className="truncate text-amber-900 font-medium flex items-center gap-1">
+                            <BookOpen className="w-3 h-3 shrink-0" />
+                            {lnk.label}
+                          </span>
+                          <span className="text-[9px] text-stone-400 shrink-0">
+                            站內開啟
+                          </span>
+                        </button>
+                      );
+                    }
+                    return (
+                      <a
+                        key={`lnk-${i}`}
+                        href={lnk.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="flex items-center justify-between gap-1.5 bg-white border border-stone-200/90 hover:border-stone-300 rounded-md px-2 py-1 text-[11px]"
+                        title={lnk.url}
+                      >
+                        <span className="truncate text-stone-700">
+                          {lnk.label}
+                        </span>
+                        <ExternalLink className="w-3 h-3 text-stone-400 shrink-0" />
+                      </a>
+                    );
+                  })}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+
       {/* Calendar Section */}
-      <div className="p-4 bg-stone-50/70 max-h-64 flex flex-col">
+      <div className="p-4 bg-stone-50/70 max-h-52 flex flex-col">
         <div className="flex items-center justify-between mb-2.5">
           <div className="flex items-center gap-1.5 text-xs font-semibold text-stone-700">
             <Calendar className="w-4 h-4 text-amber-700" />
