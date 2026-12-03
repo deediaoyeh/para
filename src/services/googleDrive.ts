@@ -510,3 +510,52 @@ export async function saveSecurityConfigFile(
   const created = (await postRes.json()) as { id: string };
   return created.id;
 }
+
+export interface GoogleDocSummary {
+  id: string;
+  name: string;
+  modifiedTime?: string;
+  webViewLink?: string;
+}
+
+export async function listGoogleDocs(
+  token: string,
+  searchQuery = ''
+): Promise<GoogleDocSummary[]> {
+  const escaped = searchQuery.trim().replace(/'/g, "\\'");
+  const nameFilter = escaped ? ` and name contains '${escaped}'` : '';
+  const q = encodeURIComponent(
+    `mimeType = 'application/vnd.google-apps.document' and trashed = false${nameFilter}`
+  );
+  const fields = encodeURIComponent('files(id,name,modifiedTime,webViewLink)');
+  const res = await googleFetch(
+    `${DRIVE_API}/files?q=${q}&fields=${fields}&orderBy=modifiedTime desc&pageSize=30`,
+    token
+  );
+  if (!res.ok) {
+    throw new Error(`讀取 Google 文件清單失敗 (${res.status})`);
+  }
+  const data = (await res.json()) as { files?: GoogleDocSummary[] };
+  return data.files ?? [];
+}
+
+/** 匯出 Google 文件為 HTML 並萃取 <body> 內容與淨化多餘樣式 */
+export async function exportGoogleDocAsHtml(
+  token: string,
+  docId: string
+): Promise<string> {
+  const res = await googleFetch(
+    `${DRIVE_API}/files/${encodeURIComponent(docId)}/export?mimeType=text/html`,
+    token
+  );
+  if (!res.ok) {
+    throw new Error(`匯出 Google 文件內容失敗 (${res.status})`);
+  }
+  const rawHtml = await res.text();
+  const doc = new DOMParser().parseFromString(rawHtml, 'text/html');
+  // 清除 Google Docs 匯出時自帶的 inline font-family / margin / span 空樣式，保留語意標籤與圖片
+  doc.querySelectorAll<HTMLElement>('[style]').forEach((el) => {
+    el.removeAttribute('style');
+  });
+  return doc.body?.innerHTML?.trim() || '<p><br></p>';
+}

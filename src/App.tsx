@@ -8,6 +8,7 @@ import {
   Cloud,
   CloudOff,
   Compass,
+  Download,
   FileText,
   FolderKanban,
   Inbox,
@@ -51,6 +52,7 @@ import { TasksCalendarPanel } from './components/TasksCalendarPanel';
 import { ReviewView } from './components/ReviewView';
 import { ProjectGanttView } from './components/ProjectGanttView';
 import { ProjectKanbanView } from './components/ProjectKanbanView';
+import { GoogleDocsImportModal } from './components/GoogleDocsImportModal';
 import {
   buildStandardProjectTemplateHtml,
   getDeadlineCountdown,
@@ -100,6 +102,7 @@ export function App() {
   const [isSaving, setIsSaving] = useState(false);
 
   const [isQuickOpen, setIsQuickOpen] = useState(false);
+  const [isDocsImportOpen, setIsDocsImportOpen] = useState(false);
   const [showRightPanel, setShowRightPanel] = useState(true);
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
 
@@ -580,6 +583,33 @@ export function App() {
     } catch (err) {
       handleApiError(err);
     }
+  };
+
+  const handleImportGoogleDocToInbox = async (
+    title: string,
+    htmlBody: string,
+    sourceUrl?: string
+  ) => {
+    if (!token || !folderMap) return;
+    const initialMeta: ParaNoteMeta = sourceUrl ? { sourceUrl } : {};
+    const fullHtml = `<h1>${title}</h1>\n${htmlBody}`;
+    const content = serializeHtmlWithMeta(initialMeta, fullHtml);
+    const created = await driveApi.createHtmlFile(
+      token,
+      folderMap.folders.inbox,
+      title,
+      content
+    );
+    const newFile: ParaDriveFile = { ...created, bucket: 'inbox' };
+    setFiles((prev) => [newFile, ...prev]);
+    setMetaMap((prev) => ({ ...prev, [newFile.id]: initialMeta }));
+    setMainView('notes');
+    setActiveBucket('inbox');
+    setActiveFile(newFile);
+    setNoteMeta(initialMeta);
+    setNoteBody(fullHtml);
+    setIsDirty(false);
+    setLastSyncedAt(new Date());
   };
 
   const handleCreateProjectFromArea = async (areaName: string) => {
@@ -1122,6 +1152,20 @@ export function App() {
                 </button>
               </div>
 
+              {/* 收集箱快速匯入 Keep / Google 文件 */}
+              {activeBucket === 'inbox' && (
+                <div className="px-2.5 py-1.5 border-b border-stone-100 bg-amber-50/50">
+                  <button
+                    type="button"
+                    onClick={() => setIsDocsImportOpen(true)}
+                    className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-md text-[11px] font-medium bg-white border border-amber-200 hover:border-amber-500 text-amber-900 cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5 text-amber-700" />
+                    從 Google 文件 / Keep 匯入
+                  </button>
+                </div>
+              )}
+
               {/* 專案視圖快速切換 */}
               {activeBucket === 'projects' && (
                 <div className="px-2.5 py-1.5 border-b border-stone-100 bg-stone-50/70 flex items-center gap-1">
@@ -1327,6 +1371,14 @@ export function App() {
         files={files}
         onSelectFile={(f) => void openFile(f)}
         onQuickCreateInbox={(title) => createNoteInBucket('inbox', title)}
+      />
+
+      <GoogleDocsImportModal
+        isOpen={isDocsImportOpen}
+        token={token}
+        onClose={() => setIsDocsImportOpen(false)}
+        onImportDoc={handleImportGoogleDocToInbox}
+        onError={handleApiError}
       />
     </div>
   );
