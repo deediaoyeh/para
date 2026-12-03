@@ -42,6 +42,7 @@ export interface ParaNoteMeta {
   lastReviewedAt?: string;
   milestones?: ProjectMilestone[];
   dependsOn?: string[];
+  taskSchedules?: Record<string, { startDate?: string }>;
   taskListId?: string;
   calendarEventId?: string;
   tags?: string[];

@@ -26,6 +26,7 @@ interface TasksCalendarPanelProps {
   meta: ParaNoteMeta;
   onUpdateMeta: (patch: Partial<ParaNoteMeta>) => Promise<void>;
   onTasksProgressChange?: (completed: number, total: number) => void;
+  onTasksLoaded?: (tasks: GoogleTaskItem[]) => void;
   onAuthError: (err: unknown) => void;
 }
 
@@ -36,6 +37,7 @@ export function TasksCalendarPanel({
   meta,
   onUpdateMeta,
   onTasksProgressChange,
+  onTasksLoaded,
   onAuthError,
 }: TasksCalendarPanelProps) {
   const [taskLists, setTaskLists] = useState<GoogleTaskList[]>([]);
@@ -93,9 +95,14 @@ export function TasksCalendarPanel({
       .then((items) => {
         if (!cancelled) {
           setTasks(items);
-          if (meta.taskListId === selectedListId && onTasksProgressChange) {
-            const doneCount = items.filter((t) => t.status === 'completed').length;
-            onTasksProgressChange(doneCount, items.length);
+          if (meta.taskListId === selectedListId) {
+            onTasksLoaded?.(items);
+            if (onTasksProgressChange) {
+              const doneCount = items.filter((t) => t.status === 'completed').length;
+              onTasksProgressChange(doneCount, items.length);
+            }
+          } else {
+            onTasksLoaded?.([]);
           }
         }
       })
@@ -131,7 +138,11 @@ export function TasksCalendarPanel({
         newTaskTitle.trim(),
         newTaskDue || undefined
       );
-      setTasks((prev) => [created, ...prev]);
+      const next = [created, ...tasks];
+      setTasks(next);
+      if (meta.taskListId === selectedListId) {
+        onTasksLoaded?.(next);
+      }
       setNewTaskTitle('');
       setNewTaskDue('');
     } catch (err) {
@@ -148,9 +159,12 @@ export function TasksCalendarPanel({
         : t
     );
     setTasks(nextTasks);
-    if (meta.taskListId === selectedListId && onTasksProgressChange) {
-      const doneCount = nextTasks.filter((t) => t.status === 'completed').length;
-      onTasksProgressChange(doneCount, nextTasks.length);
+    if (meta.taskListId === selectedListId) {
+      onTasksLoaded?.(nextTasks);
+      if (onTasksProgressChange) {
+        const doneCount = nextTasks.filter((t) => t.status === 'completed').length;
+        onTasksProgressChange(doneCount, nextTasks.length);
+      }
     }
     try {
       await tasksApi.toggleTaskStatus(
@@ -166,7 +180,11 @@ export function TasksCalendarPanel({
 
   const handleDeleteTask = async (taskId: string) => {
     if (!selectedListId) return;
-    setTasks((prev) => prev.filter((t) => t.id !== taskId));
+    const next = tasks.filter((t) => t.id !== taskId);
+    setTasks(next);
+    if (meta.taskListId === selectedListId) {
+      onTasksLoaded?.(next);
+    }
     try {
       await tasksApi.deleteTask(token, selectedListId, taskId);
     } catch (err) {

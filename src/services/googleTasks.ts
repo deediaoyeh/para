@@ -107,3 +107,26 @@ export async function deleteTask(
     throw new Error(`刪除任務失敗 (${res.status})`);
   }
 }
+
+export async function updateTaskDue(
+  token: string,
+  taskListId: string,
+  taskId: string,
+  dueDate: string
+): Promise<GoogleTaskItem> {
+  const res = await googleFetch(
+    `${TASKS_API}/lists/${encodeURIComponent(taskListId)}/tasks/${encodeURIComponent(taskId)}`,
+    token,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        due: new Date(`${dueDate}T00:00:00.000Z`).toISOString(),
+      }),
+    }
+  );
+  if (!res.ok) {
+    throw new Error(`更新任務到期日失敗 (${res.status})`);
+  }
+  return (await res.json()) as GoogleTaskItem;
+}

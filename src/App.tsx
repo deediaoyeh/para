@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import {
   PARA_BUCKETS,
+  type GoogleTaskItem,
   type ParaBucket,
   type ParaDriveFile,
   type ParaFolderMap,
@@ -37,6 +38,7 @@ import {
   requestGoogleAccessToken,
 } from './services/googleAuth';
 import * as driveApi from './services/googleDrive';
+import * as tasksApi from './services/googleTasks';
 import {
   parseMarkdownWithFrontmatter,
   serializeMarkdownWithFrontmatter,
@@ -52,6 +54,7 @@ import { TasksCalendarPanel } from './components/TasksCalendarPanel';
 import { ReviewView } from './components/ReviewView';
 import { ProjectGanttView } from './components/ProjectGanttView';
 import { ProjectKanbanView } from './components/ProjectKanbanView';
+import { SingleProjectGantt } from './components/SingleProjectGantt';
 import { GoogleDocsImportModal } from './components/GoogleDocsImportModal';
 import {
   buildStandardProjectTemplateHtml,
@@ -91,6 +94,8 @@ export function App() {
   const [activeBucket, setActiveBucket] = useState<ParaBucket>('projects');
   const [mainView, setMainView] = useState<'notes' | 'review'>('notes');
   const [projectViewMode, setProjectViewMode] = useState<'notes' | 'gantt' | 'kanban'>('notes');
+  const [singleProjectTab, setSingleProjectTab] = useState<'editor' | 'gantt'>('editor');
+  const [activeProjectTasks, setActiveProjectTasks] = useState<GoogleTaskItem[]>([]);
   const [showArchivesNav, setShowArchivesNav] = useState(false);
   const [selectedResourceTag, setSelectedResourceTag] = useState<string>('');
   const [isSyncingDrive, setIsSyncingDrive] = useState(false);
@@ -335,6 +340,8 @@ export function App() {
     setMainView('notes');
     setActiveBucket(file.bucket);
     setActiveFile(file);
+    setSingleProjectTab('editor');
+    setActiveProjectTasks([]);
     setIsDirty(false);
 
     if (!file.isMarkdown && !file.isHtml) {
@@ -415,6 +422,49 @@ export function App() {
       }
     },
     [noteMeta.autoProgress, noteMeta.progress]
+  );
+
+  const handleUpdateSingleTaskDue = useCallback(
+    async (taskId: string, nextDueDate: string) => {
+      if (!token || !noteMeta.taskListId) return;
+      try {
+        const updated = await tasksApi.updateTaskDue(
+          token,
+          noteMeta.taskListId,
+          taskId,
+          nextDueDate
+        );
+        setActiveProjectTasks((prev) =>
+          prev.map((t) => (t.id === taskId ? updated : t))
+        );
+        setSyncTick((p) => p + 1);
+      } catch (err) {
+        handleApiError(err);
+      }
+    },
+    [token, noteMeta.taskListId, handleApiError]
+  );
+
+  const handleToggleSingleTask = useCallback(
+    async (task: GoogleTaskItem) => {
+      if (!token || !noteMeta.taskListId) return;
+      const nextCompleted = task.status !== 'completed';
+      try {
+        const updated = await tasksApi.toggleTaskStatus(
+          token,
+          noteMeta.taskListId,
+          task.id,
+          nextCompleted
+        );
+        setActiveProjectTasks((prev) =>
+          prev.map((t) => (t.id === task.id ? updated : t))
+        );
+        setSyncTick((p) => p + 1);
+      } catch (err) {
+        handleApiError(err);
+      }
+    },
+    [token, noteMeta.taskListId, handleApiError]
   );
 
   const saveCurrentNote = useCallback(
@@ -1295,59 +1345,100 @@ export function App() {
               </div>
             </section>
 
-            {/* Main Editor (HTML Rich Editor or Markdown Editor) */}
-            {activeFile?.isHtml && folderMap ? (
-              <HtmlInboxEditor
-                token={token}
-                attachmentsFolderId={folderMap.attachmentsId}
-                file={activeFile}
-                meta={noteMeta}
-                html={noteBody}
-                allFiles={files}
-                metaMap={metaMap}
-                isDirty={isDirty}
-                isSaving={isSaving}
-                onChangeHtml={(next) => {
-                  setNoteBody(next);
-                  setIsDirty(true);
-                }}
-                onChangeMeta={(patch) => {
-                  setNoteMeta((prev) => ({ ...prev, ...patch }));
-                  setIsDirty(true);
-                }}
-                onSave={(overrideHtml) =>
-                  saveCurrentNote(undefined, overrideHtml)
-                }
-                onMoveBucket={handleMoveBucket}
-                onTrash={handleTrashActiveFile}
-                onOpenFile={(f) => void openFile(f)}
-                onCreateProjectFromArea={handleCreateProjectFromArea}
-                onError={handleApiError}
-              />
-            ) : (
-              <NoteEditor
-                file={activeFile}
-                meta={noteMeta}
-                body={noteBody}
-                allFiles={files}
-                metaMap={metaMap}
-                isDirty={isDirty}
-                isSaving={isSaving}
-                onChangeBody={(next) => {
-                  setNoteBody(next);
-                  setIsDirty(true);
-                }}
-                onChangeMeta={(patch) => {
-                  setNoteMeta((prev) => ({ ...prev, ...patch }));
-                  setIsDirty(true);
-                }}
-                onSave={() => saveCurrentNote()}
-                onMoveBucket={handleMoveBucket}
-                onTrash={handleTrashActiveFile}
-                onOpenFile={(f) => void openFile(f)}
-                onCreateProjectFromArea={handleCreateProjectFromArea}
-              />
-            )}
+            {/* Main Editor / Single Project Gantt */}
+            <div className="flex-1 flex flex-col min-w-0 h-full">
+              {activeFile?.bucket === 'projects' && (
+                <div className="px-4 py-1.5 bg-stone-50 border-b border-stone-200 flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setSingleProjectTab('editor')}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-medium cursor-pointer ${
+                      singleProjectTab === 'editor'
+                        ? 'bg-white text-stone-900 border border-stone-200 shadow-2xs'
+                        : 'text-stone-500 hover:text-stone-800'
+                    }`}
+                  >
+                    <FileText className="w-3.5 h-3.5" />
+                    專案筆記
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSingleProjectTab('gantt')}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-medium cursor-pointer ${
+                      singleProjectTab === 'gantt'
+                        ? 'bg-white text-amber-900 border border-amber-300 shadow-2xs'
+                        : 'text-stone-500 hover:text-stone-800'
+                    }`}
+                  >
+                    <BarChart3 className="w-3.5 h-3.5 text-amber-700" />
+                    本專案甘特圖（任務與里程碑）
+                  </button>
+                </div>
+              )}
+
+              {activeFile?.bucket === 'projects' &&
+              singleProjectTab === 'gantt' ? (
+                <SingleProjectGantt
+                  file={activeFile}
+                  meta={noteMeta}
+                  tasks={activeProjectTasks}
+                  onUpdateMeta={handleUpdateMetaAndSave}
+                  onUpdateTaskDue={handleUpdateSingleTaskDue}
+                  onToggleTask={handleToggleSingleTask}
+                />
+              ) : activeFile?.isHtml && folderMap ? (
+                <HtmlInboxEditor
+                  token={token}
+                  attachmentsFolderId={folderMap.attachmentsId}
+                  file={activeFile}
+                  meta={noteMeta}
+                  html={noteBody}
+                  allFiles={files}
+                  metaMap={metaMap}
+                  isDirty={isDirty}
+                  isSaving={isSaving}
+                  onChangeHtml={(next) => {
+                    setNoteBody(next);
+                    setIsDirty(true);
+                  }}
+                  onChangeMeta={(patch) => {
+                    setNoteMeta((prev) => ({ ...prev, ...patch }));
+                    setIsDirty(true);
+                  }}
+                  onSave={(overrideHtml) =>
+                    saveCurrentNote(undefined, overrideHtml)
+                  }
+                  onMoveBucket={handleMoveBucket}
+                  onTrash={handleTrashActiveFile}
+                  onOpenFile={(f) => void openFile(f)}
+                  onCreateProjectFromArea={handleCreateProjectFromArea}
+                  onError={handleApiError}
+                />
+              ) : (
+                <NoteEditor
+                  file={activeFile}
+                  meta={noteMeta}
+                  body={noteBody}
+                  allFiles={files}
+                  metaMap={metaMap}
+                  isDirty={isDirty}
+                  isSaving={isSaving}
+                  onChangeBody={(next) => {
+                    setNoteBody(next);
+                    setIsDirty(true);
+                  }}
+                  onChangeMeta={(patch) => {
+                    setNoteMeta((prev) => ({ ...prev, ...patch }));
+                    setIsDirty(true);
+                  }}
+                  onSave={() => saveCurrentNote()}
+                  onMoveBucket={handleMoveBucket}
+                  onTrash={handleTrashActiveFile}
+                  onOpenFile={(f) => void openFile(f)}
+                  onCreateProjectFromArea={handleCreateProjectFromArea}
+                />
+              )}
+            </div>
           </>
         )}
 
@@ -1360,6 +1451,7 @@ export function App() {
             meta={noteMeta}
             onUpdateMeta={handleUpdateMetaAndSave}
             onTasksProgressChange={handleTasksProgressChange}
+            onTasksLoaded={setActiveProjectTasks}
             onAuthError={handleApiError}
           />
         )}
