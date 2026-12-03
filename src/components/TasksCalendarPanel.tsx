@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  ArrowRightLeft,
   BookOpen,
   Calendar,
   Check,
@@ -72,6 +73,8 @@ export function TasksCalendarPanel({
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
   const [editTaskTitle, setEditTaskTitle] = useState('');
   const [editTaskDue, setEditTaskDue] = useState('');
+  const [movingTaskId, setMovingTaskId] = useState<string | null>(null);
+  const [moveTargetListId, setMoveTargetListId] = useState('');
 
   const assets = useMemo(() => {
     if (!activeFile) {
@@ -167,9 +170,20 @@ export function TasksCalendarPanel({
 
   const handleBindProjectList = async () => {
     if (!activeFile) return;
-    const cleanName = activeFile.name.replace(/\.md$/i, '');
+    const cleanName = activeFile.name.replace(/\.(md|html?)$/i, '');
+    const prefix =
+      activeFile.bucket === 'projects'
+        ? '[專案]'
+        : activeFile.bucket === 'areas'
+        ? '[領域]'
+        : activeFile.bucket === 'resources'
+        ? '[資源]'
+        : '[收集箱]';
     try {
-      const created = await tasksApi.createTaskList(token, `[P] ${cleanName}`);
+      const created = await tasksApi.createTaskList(
+        token,
+        `${prefix} ${cleanName}`
+      );
       setTaskLists((prev) => [...prev, created]);
       setSelectedListId(created.id);
       await onUpdateMeta({ taskListId: created.id });
@@ -271,6 +285,31 @@ export function TasksCalendarPanel({
     }
   };
 
+  const handleMoveTaskToList = async (
+    task: GoogleTaskItem,
+    targetListId: string
+  ) => {
+    if (!selectedListId || !targetListId || targetListId === selectedListId) {
+      return;
+    }
+    try {
+      await tasksApi.moveTaskToList(token, selectedListId, task, targetListId);
+      const next = tasks.filter((t) => t.id !== task.id);
+      setTasks(next);
+      if (meta.taskListId === selectedListId) {
+        onTasksLoaded?.(next);
+        if (onTasksProgressChange) {
+          const doneCount = next.filter((t) => t.status === 'completed').length;
+          onTasksProgressChange(doneCount, next.length);
+        }
+      }
+      setMovingTaskId(null);
+      setMoveTargetListId('');
+    } catch (err) {
+      onAuthError(err);
+    }
+  };
+
   const handleSyncDeadlineToCalendar = async () => {
     if (!activeFile || !meta.deadline) return;
     setIsSyncingCal(true);
@@ -329,7 +368,7 @@ export function TasksCalendarPanel({
               className="text-[11px] text-amber-700 hover:underline font-medium cursor-pointer"
               title="為目前筆記建立專屬的 Google 待辦任務清單"
             >
-              + 綁定專案清單
+              + 綁定專屬清單
             </button>
           )}
         </div>
@@ -385,6 +424,58 @@ export function TasksCalendarPanel({
             tasks.map((task) => {
               const done = task.status === 'completed';
               const isEditing = editingTaskId === task.id;
+              const isMoving = movingTaskId === task.id;
+              if (isMoving) {
+                const otherLists = taskLists.filter(
+                  (l) => l.id !== selectedListId
+                );
+                return (
+                  <div
+                    key={task.id}
+                    className="p-2 rounded-lg bg-sky-50/80 border border-sky-200 space-y-1.5 text-xs"
+                  >
+                    <div className="text-[11px] font-medium text-sky-900 truncate">
+                      移動「{task.title}」至：
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <select
+                        value={moveTargetListId}
+                        onChange={(e) => setMoveTargetListId(e.target.value)}
+                        className="flex-1 px-1.5 py-1 text-[11px] bg-white border border-stone-200 rounded focus:outline-none"
+                      >
+                        <option value="">選擇目標專案 / 領域 / 資源清單...</option>
+                        {otherLists.map((l) => (
+                          <option key={l.id} value={l.id}>
+                            {l.title}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        disabled={!moveTargetListId}
+                        onClick={() =>
+                          void handleMoveTaskToList(task, moveTargetListId)
+                        }
+                        className="p-1 bg-stone-900 disabled:bg-stone-300 text-white rounded cursor-pointer"
+                        title="確認移動"
+                      >
+                        <Check className="w-3 h-3" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMovingTaskId(null);
+                          setMoveTargetListId('');
+                        }}
+                        className="p-1 text-stone-500 hover:text-stone-800 rounded cursor-pointer"
+                        title="取消"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              }
               if (isEditing) {
                 return (
                   <div
@@ -459,6 +550,18 @@ export function TasksCalendarPanel({
                     )}
                   </div>
                   <div className="opacity-0 group-hover:opacity-100 flex items-center gap-0.5 shrink-0">
+                    {taskLists.length > 1 && (
+                      <button
+                        onClick={() => {
+                          setMovingTaskId(task.id);
+                          setMoveTargetListId('');
+                        }}
+                        className="text-stone-400 hover:text-sky-700 p-0.5 cursor-pointer"
+                        title="移動至其他專案 / 領域 / 資源清單"
+                      >
+                        <ArrowRightLeft className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                     <button
                       onClick={() => handleStartEditTask(task)}
                       className="text-stone-400 hover:text-amber-700 p-0.5 cursor-pointer"

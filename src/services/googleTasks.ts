@@ -108,6 +108,40 @@ export async function deleteTask(
   }
 }
 
+export async function moveTaskToList(
+  token: string,
+  fromListId: string,
+  task: GoogleTaskItem,
+  toListId: string
+): Promise<GoogleTaskItem> {
+  const payload: Record<string, unknown> = {
+    title: task.title,
+    status: task.status,
+  };
+  if (task.notes) payload.notes = task.notes;
+  if (task.due) payload.due = task.due;
+  if (task.status === 'completed' && task.completed) {
+    payload.completed = task.completed;
+  }
+
+  const createRes = await googleFetch(
+    `${TASKS_API}/lists/${encodeURIComponent(toListId)}/tasks`,
+    token,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }
+  );
+  if (!createRes.ok) {
+    throw new Error(`移動任務至目標清單失敗 (${createRes.status})`);
+  }
+  const created = (await createRes.json()) as GoogleTaskItem;
+
+  await deleteTask(token, fromListId, task.id);
+  return created;
+}
+
 export async function updateTaskDue(
   token: string,
   taskListId: string,

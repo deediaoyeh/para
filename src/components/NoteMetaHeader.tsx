@@ -241,50 +241,55 @@ export function NoteMetaHeader({
               直接封存
             </button>
           </div>
+        </div>
+      )}
 
-          {onAttachToParent && (
-            <div className="flex flex-wrap items-center gap-1.5 pt-1.5 border-t border-amber-200/60">
-              <span className="inline-flex items-center gap-1 font-semibold text-amber-900">
-                <FolderTree className="w-3.5 h-3.5" />
-                轉入既有事件：
-              </span>
-              <select
-                value={triageTargetBucket}
-                onChange={(e) => {
-                  setTriageTargetBucket(e.target.value as ParaBucket);
-                  setTriageParentId('');
-                }}
-                className="px-2 py-0.5 bg-white border border-amber-300 rounded text-xs text-stone-700"
-              >
-                <option value="projects">1. 專案</option>
-                <option value="areas">2. 領域</option>
-                <option value="resources">3. 資源</option>
-              </select>
-              <select
-                value={triageParentId}
-                onChange={(e) => setTriageParentId(e.target.value)}
-                className="px-2 py-0.5 bg-white border border-amber-300 rounded text-xs text-stone-700 max-w-[190px]"
-              >
-                <option value="">選擇要歸屬的主項目...</option>
-                {triageCandidates.map((cand) => (
-                  <option key={cand.id} value={cand.id}>
-                    {stripFileExtension(cand.name)}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                disabled={!triageParentId}
-                onClick={() => {
-                  if (!triageParentId) return;
-                  void onAttachToParent(triageTargetBucket, triageParentId);
-                }}
-                className="px-2.5 py-0.5 rounded bg-stone-900 hover:bg-stone-800 disabled:bg-stone-300 text-white text-xs font-medium cursor-pointer"
-              >
-                轉換為子事件
-              </button>
-            </div>
-          )}
+      {/* 跨分類 / 跨項目流動工具（將目前筆記或子事件轉移至任意專案、領域或資源底下） */}
+      {onAttachToParent && childFiles.length === 0 && (
+        <div className="flex flex-wrap items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-stone-50 border border-stone-200/90 text-xs">
+          <span className="inline-flex items-center gap-1 font-medium text-stone-700">
+            <FolderTree className="w-3.5 h-3.5 text-amber-700" />
+            {file.bucket === 'inbox' ? '轉入既有項目：' : '流動至其他項目：'}
+          </span>
+          <select
+            value={triageTargetBucket}
+            onChange={(e) => {
+              setTriageTargetBucket(e.target.value as ParaBucket);
+              setTriageParentId('');
+            }}
+            className="px-2 py-0.5 bg-white border border-stone-200 rounded text-xs text-stone-700"
+          >
+            <option value="projects">1. 專案</option>
+            <option value="areas">2. 領域</option>
+            <option value="resources">3. 資源</option>
+          </select>
+          <select
+            value={triageParentId}
+            onChange={(e) => setTriageParentId(e.target.value)}
+            className="px-2 py-0.5 bg-white border border-stone-200 rounded text-xs text-stone-700 max-w-[190px]"
+          >
+            <option value="">選擇目標主項目...</option>
+            {triageCandidates
+              .filter((cand) => cand.id !== meta.parentId)
+              .map((cand) => (
+                <option key={cand.id} value={cand.id}>
+                  {stripFileExtension(cand.name)}
+                </option>
+              ))}
+          </select>
+          <button
+            type="button"
+            disabled={!triageParentId}
+            onClick={() => {
+              if (!triageParentId) return;
+              void onAttachToParent(triageTargetBucket, triageParentId).then(
+                () => setTriageParentId('')
+              );
+            }}
+            className="px-2.5 py-0.5 rounded bg-stone-900 hover:bg-stone-800 disabled:bg-stone-300 text-white text-xs font-medium cursor-pointer"
+          >
+            {file.bucket === 'inbox' ? '轉換為子事件' : '移動至此項目'}
+          </button>
         </div>
       )}
 
