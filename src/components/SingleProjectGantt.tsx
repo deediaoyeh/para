@@ -5,6 +5,7 @@ import {
   Circle,
   Crosshair,
   Flag,
+  GitBranch,
   ListTodo,
   Plus,
 } from 'lucide-react';
@@ -34,6 +35,7 @@ const SCALE_PX: Record<ScaleMode, number> = {
 };
 
 const ROW_HEIGHT = 42;
+const SUB_HEADER_HEIGHT = 27;
 const LEFT_WIDTH = 240;
 
 function parseDate(str?: string): Date | null {
@@ -70,6 +72,15 @@ interface DragInfo {
   deltaDays: number;
 }
 
+interface LinkDragInfo {
+  fromTaskId: string;
+  fromX: number;
+  fromY: number;
+  currX: number;
+  currY: number;
+  hoverTargetTaskId: string | null;
+}
+
 export function SingleProjectGantt({
   file,
   meta,
@@ -80,7 +91,9 @@ export function SingleProjectGantt({
 }: SingleProjectGanttProps) {
   const [scale, setScale] = useState<ScaleMode>('day');
   const [dragInfo, setDragInfo] = useState<DragInfo | null>(null);
+  const [linkDrag, setLinkDrag] = useState<LinkDragInfo | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const gridBodyRef = useRef<HTMLDivElement>(null);
 
   const pxPerDay = SCALE_PX[scale];
   const today = useMemo(() => {
@@ -190,7 +203,10 @@ export function SingleProjectGantt({
       } else if (targetType === 'task' && taskId) {
         const nextSchedules = {
           ...taskSchedules,
-          [taskId]: { startDate: formatDate(nextStart) },
+          [taskId]: {
+            ...taskSchedules[taskId],
+            startDate: formatDate(nextStart),
+          },
         };
         void onUpdateMeta({ taskSchedules: nextSchedules });
         if (formatDate(nextEnd) !== formatDate(origEnd)) {
@@ -206,6 +222,144 @@ export function SingleProjectGantt({
       window.removeEventListener('mouseup', onUp);
     };
   }, [dragInfo, pxPerDay, taskSchedules, onUpdateMeta, onUpdateTaskDue]);
+
+  // 檢查是否會形成循環依賴 (若 targetId 已經直接或間接依賴于 candidateDepId，則不可再讓 candidateDepId 依賴 targetId)
+  const wouldCreateCycle = (
+    targetTaskId: string,
+    newPredecessorId: string
+  ): boolean => {
+    if (targetTaskId === newPredecessorId) return true;
+    const visited = new Set<string>();
+    const stack = [newPredecessorId];
+    while (stack.length > 0) {
+      const curr = stack.pop()!;
+      if (curr === targetTaskId) return true;
+      if (visited.has(curr)) continue;
+      visited.add(curr);
+      const preds = taskSchedules[curr]?.dependsOn ?? [];
+      preds.forEach((p) => stack.push(p));
+    }
+    return false;
+  };
+
+  const handleAddDependency = (
+    targetTaskId: string,
+    predecessorTaskId: string
+  ) => {
+    if (wouldCreateCycle(targetTaskId, predecessorTaskId)) return;
+    const prevDeps = taskSchedules[targetTaskId]?.dependsOn ?? [];
+    if (prevDeps.includes(predecessorTaskId)) return;
+    void onUpdateMeta({
+      taskSchedules: {
+        ...taskSchedules,
+        [targetTaskId]: {
+          ...taskSchedules[targetTaskId],
+          dependsOn: [...prevDeps, predecessorTaskId],
+        },
+      },
+    });
+  };
+
+  const handleRemoveDependency = (
+    targetTaskId: string,
+    predecessorTaskId: string
+  ) => {
+    const prevDeps = taskSchedules[targetTaskId]?.dependsOn ?? [];
+    void onUpdateMeta({
+      taskSchedules: {
+        ...taskSchedules,
+        [targetTaskId]: {
+          ...taskSchedules[targetTaskId],
+          dependsOn: prevDeps.filter((id) => id !== predecessorTaskId),
+        },
+      },
+    });
+  };
+
+  // 處理拖曳連線（建立前置任務）
+  useEffect(() => {
+    if (!linkDrag) return;
+
+    const onMove = (e: MouseEvent) => {
+      const container = gridBodyRef.current;
+      if (!container) return;
+      const rect = container.getBoundingClientRect();
+      const currX = e.clientX - rect.left;
+      const currY = e.clientY - rect.top;
+
+      // 偵測滑鼠目前停留在哪一個任務列
+      const targetEl = document
+        .elementFromPoint(e.clientX, e.clientY)
+        ?.closest<HTMLElement>('[data-gantt-task-id]');
+      const hoverId = targetEl?.getAttribute('data-gantt-task-id') || null;
+
+      setLinkDrag((prev) =>
+        prev
+          ? {
+              ...prev,
+              currX,
+              currY,
+              hoverTargetTaskId:
+                hoverId && hoverId !== prev.fromTaskId ? hoverId : null,
+            }
+          : null
+      );
+    };
+
+    const onUp = () => {
+      if (linkDrag.hoverTargetTaskId) {
+        handleAddDependency(linkDrag.hoverTargetTaskId, linkDrag.fromTaskId);
+      }
+      setLinkDrag(null);
+    };
+
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+    return () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+  }, [linkDrag, taskSchedules]);
+
+  // 計算所有任務列於時間軸的座標（供繪製前置相依 SVG 箭頭）
+  const milestonesRowCount = Math.max(1, milestones.length);
+  const tasksSectionTopY =
+    ROW_HEIGHT + SUB_HEADER_HEIGHT + milestonesRowCount * ROW_HEIGHT + SUB_HEADER_HEIGHT;
+
+  const taskCoords = useMemo(() => {
+    const map = new Map<
+      string,
+      { centerY: number; startX: number; endX: number; hasDates: boolean }
+    >();
+    tasks.forEach((task, idx) => {
+      const due = parseDate(task.due);
+      const customStart = parseDate(taskSchedules[task.id]?.startDate);
+      const tStart = customStart ?? (due ? addDays(due, -2) : null);
+      const tEnd = due ?? customStart;
+      const centerY = tasksSectionTopY + idx * ROW_HEIGHT + ROW_HEIGHT / 2;
+
+      if (tStart && tEnd) {
+        const s = tStart <= tEnd ? tStart : tEnd;
+        const e = tEnd >= tStart ? tEnd : tStart;
+        const startX = diffDays(s, timelineStart) * pxPerDay;
+        const endX =
+          startX + Math.max(pxPerDay, (diffDays(e, s) + 1) * pxPerDay);
+        map.set(task.id, { centerY, startX, endX, hasDates: true });
+      } else {
+        const fallbackX = Math.max(8, todayOffsetPx);
+        map.set(task.id, {
+          centerY,
+          startX: fallbackX,
+          endX: fallbackX + 80,
+          hasDates: false,
+        });
+      }
+    });
+    return map;
+  }, [tasks, taskSchedules, tasksSectionTopY, timelineStart, pxPerDay, todayOffsetPx]);
+
+  const totalBodyHeight =
+    tasksSectionTopY + Math.max(1, tasks.length) * ROW_HEIGHT;
 
   const handleToggleMilestone = (ms: ProjectMilestone) => {
     const next = milestones.map((m) =>
@@ -226,7 +380,10 @@ export function SingleProjectGantt({
     void onUpdateMeta({
       taskSchedules: {
         ...taskSchedules,
-        [taskId]: { startDate: todayStr },
+        [taskId]: {
+          ...taskSchedules[taskId],
+          startDate: todayStr,
+        },
       },
     });
     void onUpdateTaskDue(taskId, dueStr);
@@ -259,6 +416,9 @@ export function SingleProjectGantt({
           </span>
           <span className="text-[11px] text-stone-400">
             （里程碑 {milestones.length} · 任務 {tasks.length}）
+          </span>
+          <span className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full hidden md:inline">
+            拖曳任務右側橘色圓點至另一任務，可設為前置任務
           </span>
         </div>
 
@@ -378,6 +538,7 @@ export function SingleProjectGantt({
             ) : (
               tasks.map((task) => {
                 const done = task.status === 'completed';
+                const deps = taskSchedules[task.id]?.dependsOn ?? [];
                 return (
                   <div
                     key={task.id}
@@ -402,6 +563,36 @@ export function SingleProjectGantt({
                         {task.title}
                       </span>
                     </button>
+                    {deps.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const depNames = deps
+                            .map((id) => tasks.find((t) => t.id === id)?.title || id)
+                            .join('、');
+                          if (
+                            window.confirm(
+                              `此任務「${task.title}」的前置任務為：${depNames}\n\n是否清除所有前置相依？`
+                            )
+                          ) {
+                            void onUpdateMeta({
+                              taskSchedules: {
+                                ...taskSchedules,
+                                [task.id]: {
+                                  ...taskSchedules[task.id],
+                                  dependsOn: [],
+                                },
+                              },
+                            });
+                          }
+                        }}
+                        className="inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800 hover:bg-red-50 hover:border-red-200 hover:text-red-700 shrink-0 cursor-pointer"
+                        title="點擊可檢視或清除前置任務"
+                      >
+                        <GitBranch className="w-2.5 h-2.5" />
+                        {deps.length}
+                      </button>
+                    )}
                   </div>
                 );
               })
@@ -443,7 +634,93 @@ export function SingleProjectGantt({
               className="absolute top-10 bottom-0 w-0.5 bg-red-500/80 z-10 pointer-events-none"
             />
 
-            {/* Row 1: Project Summary Bar */}
+            {/* Grid Body Wrapper (SVG 連線座標基準) */}
+            <div ref={gridBodyRef} className="relative">
+              {/* SVG 相依箭頭與即時連線拖曳線 */}
+              <svg
+                width={timelineWidth}
+                height={totalBodyHeight}
+                className="absolute inset-0 pointer-events-none z-20"
+              >
+                <defs>
+                  <marker
+                    id="single-gantt-arrow"
+                    markerWidth="6"
+                    markerHeight="6"
+                    refX="5"
+                    refY="3"
+                    orient="auto"
+                  >
+                    <path d="M0,0 L6,3 L0,6 Z" fill="#d97706" />
+                  </marker>
+                </defs>
+
+                {/* 已建立的前置任務相依曲線（可點擊解除） */}
+                {tasks.map((task) => {
+                  const targetCoord = taskCoords.get(task.id);
+                  if (!targetCoord) return null;
+                  const deps = taskSchedules[task.id]?.dependsOn ?? [];
+                  return deps.map((depId) => {
+                    const srcCoord = taskCoords.get(depId);
+                    if (!srcCoord) return null;
+                    const x1 = srcCoord.endX;
+                    const y1 = srcCoord.centerY;
+                    const x2 = targetCoord.startX;
+                    const y2 = targetCoord.centerY;
+                    const ctrlOffset = Math.max(24, Math.abs(x2 - x1) * 0.4);
+                    const d = `M ${x1} ${y1} C ${x1 + ctrlOffset} ${y1}, ${x2 - ctrlOffset} ${y2}, ${x2} ${y2}`;
+                    const depTitle =
+                      tasks.find((t) => t.id === depId)?.title || '前置任務';
+                    return (
+                      <g
+                        key={`${depId}->${task.id}`}
+                        className="pointer-events-auto cursor-pointer group"
+                        onClick={() => {
+                          if (
+                            window.confirm(
+                              `確定解除「${depTitle}」→「${task.title}」的前置依賴關係？`
+                            )
+                          ) {
+                            handleRemoveDependency(task.id, depId);
+                          }
+                        }}
+                      >
+                        <path
+                          d={d}
+                          fill="none"
+                          stroke="transparent"
+                          strokeWidth="12"
+                        />
+                        <path
+                          d={d}
+                          fill="none"
+                          stroke="#d97706"
+                          strokeWidth="1.75"
+                          strokeDasharray="4 2"
+                          markerEnd="url(#single-gantt-arrow)"
+                        />
+                        <title>{`前置關係：${depTitle} → ${task.title}（點擊可解除）`}</title>
+                      </g>
+                    );
+                  });
+                })}
+
+                {/* 拖曳中的即時虛線 */}
+                {linkDrag && (
+                  <line
+                    x1={linkDrag.fromX}
+                    y1={linkDrag.fromY}
+                    x2={linkDrag.currX}
+                    y2={linkDrag.currY}
+                    stroke="#ea580c"
+                    strokeWidth="2"
+                    strokeDasharray="5 3"
+                    markerEnd="url(#single-gantt-arrow)"
+                  />
+                )}
+              </svg>
+
+              {/* Row 1: Project Summary Bar */}
             <div
               style={{ height: ROW_HEIGHT }}
               className="border-b border-stone-200 bg-amber-50/20 relative flex items-center"
@@ -625,12 +902,17 @@ export function SingleProjectGantt({
                 const s = tStart && tEnd && tStart > tEnd ? tEnd : tStart;
                 const e = tStart && tEnd && tEnd < tStart ? tStart : tEnd;
                 const done = task.status === 'completed';
+                const isLinkTarget = linkDrag?.hoverTargetTaskId === task.id;
+                const taskCoord = taskCoords.get(task.id);
 
                 return (
                   <div
                     key={`trow-${task.id}`}
+                    data-gantt-task-id={task.id}
                     style={{ height: ROW_HEIGHT }}
-                    className="border-b border-stone-100 relative flex items-center"
+                    className={`border-b border-stone-100 relative flex items-center transition-colors ${
+                      isLinkTarget ? 'bg-amber-100/80 ring-1 ring-inset ring-amber-500' : ''
+                    }`}
                   >
                     {s && e ? (
                       (() => {
@@ -654,12 +936,12 @@ export function SingleProjectGantt({
                                 deltaDays: 0,
                               });
                             }}
-                            className={`absolute h-6 rounded border flex items-center overflow-hidden cursor-grab active:cursor-grabbing ${
+                            className={`absolute h-6 rounded border flex items-center cursor-grab active:cursor-grabbing group ${
                               done
                                 ? 'bg-emerald-100 border-emerald-400 text-emerald-900'
                                 : 'bg-sky-100 border-sky-400 text-sky-900'
                             }`}
-                            title={`${task.title}\n${formatDate(s)} ~ ${formatDate(e)}（拖曳可調整並同步至 Google Tasks）`}
+                            title={`${task.title}\n${formatDate(s)} ~ ${formatDate(e)}（拖曳可調整日期；拖曳右側橘點至另一任務可設為前置任務）`}
                           >
                             <div
                               onMouseDown={(ev) => {
@@ -694,24 +976,67 @@ export function SingleProjectGantt({
                               }}
                               className="w-2 h-full cursor-ew-resize hover:bg-black/15 shrink-0"
                             />
+
+                            {/* 拖曳連線把手（設為其他任務的前置任務） */}
+                            <div
+                              onMouseDown={(ev) => {
+                                ev.stopPropagation();
+                                if (!gridBodyRef.current || !taskCoord) return;
+                                const rect =
+                                  gridBodyRef.current.getBoundingClientRect();
+                                setLinkDrag({
+                                  fromTaskId: task.id,
+                                  fromX: taskCoord.endX,
+                                  fromY: taskCoord.centerY,
+                                  currX: ev.clientX - rect.left,
+                                  currY: ev.clientY - rect.top,
+                                  hoverTargetTaskId: null,
+                                });
+                              }}
+                              className="absolute -right-2.5 w-3.5 h-3.5 rounded-full bg-amber-500 border-2 border-white shadow-xs hover:scale-125 cursor-crosshair z-30 opacity-75 group-hover:opacity-100 transition-transform"
+                              title="按住拖曳至另一個任務，將此任務設為其前置任務"
+                            />
                           </div>
                         );
                       })()
                     ) : (
-                      <button
-                        type="button"
-                        onClick={() => handleQuickScheduleTask(task.id)}
+                      <div
                         style={{ left: Math.max(8, todayOffsetPx) }}
-                        className="absolute inline-flex items-center gap-1 px-2 py-0.5 rounded border border-dashed border-stone-300 bg-stone-50 hover:border-sky-500 text-[10px] text-stone-500 hover:text-sky-800 cursor-pointer"
+                        className="absolute inline-flex items-center gap-1.5"
                       >
-                        <Plus className="w-3 h-3" />
-                        排入本週
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => handleQuickScheduleTask(task.id)}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-dashed border-stone-300 bg-stone-50 hover:border-sky-500 text-[10px] text-stone-500 hover:text-sky-800 cursor-pointer"
+                        >
+                          <Plus className="w-3 h-3" />
+                          排入本週
+                        </button>
+                        <div
+                          onMouseDown={(ev) => {
+                            ev.stopPropagation();
+                            if (!gridBodyRef.current || !taskCoord) return;
+                            const rect =
+                              gridBodyRef.current.getBoundingClientRect();
+                            setLinkDrag({
+                              fromTaskId: task.id,
+                              fromX: taskCoord.endX,
+                              fromY: taskCoord.centerY,
+                              currX: ev.clientX - rect.left,
+                              currY: ev.clientY - rect.top,
+                              hoverTargetTaskId: null,
+                            });
+                          }}
+                          className="w-3 h-3 rounded-full bg-amber-500 border border-white shadow-xs hover:scale-125 cursor-crosshair"
+                          title="按住拖曳至另一個任務，將此任務設為其前置任務"
+                        />
+                      </div>
                     )}
                   </div>
                 );
               })
             )}
+            </div>
           </div>
         </div>
       </div>
