@@ -6,9 +6,11 @@ import {
   ChevronDown,
   ChevronRight,
   Circle,
+  CornerDownRight,
   ExternalLink,
   Flag,
   FolderKanban,
+  FolderTree,
   GitBranch,
   Globe,
   Pencil,
@@ -40,6 +42,14 @@ interface NoteMetaHeaderProps {
   metaMap: Record<string, ParaNoteMeta>;
   onChangeMeta: (patch: Partial<ParaNoteMeta>) => void;
   onMoveBucket: (target: ParaBucket) => Promise<void>;
+  onAttachToParent?: (
+    targetBucket: ParaBucket,
+    parentFileId: string
+  ) => Promise<void>;
+  onCreateChildNote?: (
+    bucket: ParaBucket,
+    parentFileId: string
+  ) => Promise<void>;
   onOpenFile: (file: ParaDriveFile) => void;
   onCreateProjectFromArea?: (areaName: string) => Promise<void>;
 }
@@ -51,6 +61,8 @@ export function NoteMetaHeader({
   metaMap,
   onChangeMeta,
   onMoveBucket,
+  onAttachToParent,
+  onCreateChildNote,
   onOpenFile,
   onCreateProjectFromArea,
 }: NoteMetaHeaderProps) {
@@ -63,6 +75,24 @@ export function NoteMetaHeader({
   const [editingMilestoneId, setEditingMilestoneId] = useState<string | null>(null);
   const [editMilestoneTitle, setEditMilestoneTitle] = useState('');
   const [editMilestoneDate, setEditMilestoneDate] = useState('');
+  const [triageTargetBucket, setTriageTargetBucket] =
+    useState<ParaBucket>('projects');
+  const [triageParentId, setTriageParentId] = useState('');
+
+  const triageCandidates = allFiles.filter(
+    (f) =>
+      f.bucket === triageTargetBucket &&
+      f.id !== file.id &&
+      !metaMap[f.id]?.parentId
+  );
+
+  const parentFile = meta.parentId
+    ? allFiles.find((f) => f.id === meta.parentId)
+    : undefined;
+
+  const childFiles = allFiles.filter(
+    (f) => f.bucket === file.bucket && metaMap[f.id]?.parentId === file.id
+  );
 
   const areaFiles = allFiles.filter((f) => f.bucket === 'areas');
   const otherProjects = allFiles.filter(
@@ -177,37 +207,107 @@ export function NoteMetaHeader({
     <div className="space-y-2 mt-2">
       {/* 收集箱一鍵分流條 (Triage Bar) */}
       {file.bucket === 'inbox' && (
-        <div className="flex flex-wrap items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-200/80 text-xs">
-          <span className="font-semibold text-amber-900 mr-1">
-            依行動性分流：
-          </span>
+        <div className="px-2.5 py-2 rounded-lg bg-amber-50 border border-amber-200/80 text-xs space-y-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="font-semibold text-amber-900 mr-1">
+              轉為頂層項目：
+            </span>
+            <button
+              type="button"
+              onClick={() => void onMoveBucket('projects')}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white border border-amber-300 hover:bg-amber-100 text-amber-900 font-medium cursor-pointer"
+            >
+              獨立專案 <ArrowRight className="w-3 h-3" />
+            </button>
+            <button
+              type="button"
+              onClick={() => void onMoveBucket('areas')}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white border border-stone-200 hover:bg-stone-100 text-stone-700 cursor-pointer"
+            >
+              獨立領域
+            </button>
+            <button
+              type="button"
+              onClick={() => void onMoveBucket('resources')}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white border border-stone-200 hover:bg-stone-100 text-stone-700 cursor-pointer"
+            >
+              獨立資源
+            </button>
+            <button
+              type="button"
+              onClick={() => void onMoveBucket('archives')}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white border border-stone-200 hover:bg-stone-100 text-stone-500 cursor-pointer"
+            >
+              直接封存
+            </button>
+          </div>
+
+          {onAttachToParent && (
+            <div className="flex flex-wrap items-center gap-1.5 pt-1.5 border-t border-amber-200/60">
+              <span className="inline-flex items-center gap-1 font-semibold text-amber-900">
+                <FolderTree className="w-3.5 h-3.5" />
+                轉入既有事件：
+              </span>
+              <select
+                value={triageTargetBucket}
+                onChange={(e) => {
+                  setTriageTargetBucket(e.target.value as ParaBucket);
+                  setTriageParentId('');
+                }}
+                className="px-2 py-0.5 bg-white border border-amber-300 rounded text-xs text-stone-700"
+              >
+                <option value="projects">1. 專案</option>
+                <option value="areas">2. 領域</option>
+                <option value="resources">3. 資源</option>
+              </select>
+              <select
+                value={triageParentId}
+                onChange={(e) => setTriageParentId(e.target.value)}
+                className="px-2 py-0.5 bg-white border border-amber-300 rounded text-xs text-stone-700 max-w-[190px]"
+              >
+                <option value="">選擇要歸屬的主項目...</option>
+                {triageCandidates.map((cand) => (
+                  <option key={cand.id} value={cand.id}>
+                    {stripFileExtension(cand.name)}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                disabled={!triageParentId}
+                onClick={() => {
+                  if (!triageParentId) return;
+                  void onAttachToParent(triageTargetBucket, triageParentId);
+                }}
+                className="px-2.5 py-0.5 rounded bg-stone-900 hover:bg-stone-800 disabled:bg-stone-300 text-white text-xs font-medium cursor-pointer"
+              >
+                轉換為子事件
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 分層麵包屑：若此文件為子事件，顯示所屬父層與「升級為獨立項目」按鈕 */}
+      {parentFile && (
+        <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-sky-50/80 border border-sky-200 text-xs">
+          <div className="flex items-center gap-1.5 text-sky-900">
+            <CornerDownRight className="w-3.5 h-3.5 text-sky-700" />
+            <span>隸屬主項目：</span>
+            <button
+              type="button"
+              onClick={() => onOpenFile(parentFile)}
+              className="font-semibold underline hover:text-amber-800 cursor-pointer"
+            >
+              {stripFileExtension(parentFile.name)}
+            </button>
+          </div>
           <button
             type="button"
-            onClick={() => void onMoveBucket('projects')}
-            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white border border-amber-300 hover:bg-amber-100 text-amber-900 font-medium cursor-pointer"
+            onClick={() => onChangeMeta({ parentId: '' })}
+            className="text-[11px] px-2 py-0.5 bg-white border border-sky-300 hover:bg-sky-100 text-sky-900 rounded cursor-pointer"
           >
-            轉為專案 <ArrowRight className="w-3 h-3" />
-          </button>
-          <button
-            type="button"
-            onClick={() => void onMoveBucket('areas')}
-            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white border border-stone-200 hover:bg-stone-100 text-stone-700 cursor-pointer"
-          >
-            歸入領域
-          </button>
-          <button
-            type="button"
-            onClick={() => void onMoveBucket('resources')}
-            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white border border-stone-200 hover:bg-stone-100 text-stone-700 cursor-pointer"
-          >
-            存入資源
-          </button>
-          <button
-            type="button"
-            onClick={() => void onMoveBucket('archives')}
-            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white border border-stone-200 hover:bg-stone-100 text-stone-500 cursor-pointer"
-          >
-            直接封存
+            升為頂層獨立項目
           </button>
         </div>
       )}
@@ -638,6 +738,46 @@ export function NoteMetaHeader({
           </div>
         </div>
       )}
+
+      {/* 主項目專屬：底下子事件列表與新增子事件 */}
+      {(file.bucket === 'projects' ||
+        file.bucket === 'areas' ||
+        file.bucket === 'resources') &&
+        !meta.parentId && (
+          <div className="px-3 py-2 rounded-lg bg-stone-50 border border-stone-200 space-y-1.5">
+            <div className="flex items-center justify-between text-xs">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-stone-700">
+                <FolderTree className="w-3.5 h-3.5 text-amber-700" />
+                底下子事件（{childFiles.length}）
+              </span>
+              {onCreateChildNote && (
+                <button
+                  type="button"
+                  onClick={() => void onCreateChildNote(file.bucket, file.id)}
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-800 hover:underline cursor-pointer"
+                >
+                  <Plus className="w-3 h-3" />
+                  新增子事件
+                </button>
+              )}
+            </div>
+            {childFiles.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {childFiles.map((cf) => (
+                  <button
+                    key={cf.id}
+                    type="button"
+                    onClick={() => onOpenFile(cf)}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white border border-stone-200 hover:border-amber-500 text-xs text-stone-700 cursor-pointer"
+                  >
+                    <CornerDownRight className="w-3 h-3 text-stone-400" />
+                    {stripFileExtension(cf.name)}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
 
       {/* 領域專屬：顯示隸屬此領域的進行中專案 + 衍生新專案 */}
       {file.bucket === 'areas' && (

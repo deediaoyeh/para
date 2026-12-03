@@ -8,6 +8,7 @@ import {
   Cloud,
   CloudOff,
   Compass,
+  CornerDownRight,
   Download,
   FileText,
   FolderKanban,
@@ -100,6 +101,9 @@ export function App() {
   const [singleProjectTab, setSingleProjectTab] = useState<'editor' | 'gantt'>('editor');
   const [activeProjectTasks, setActiveProjectTasks] = useState<GoogleTaskItem[]>([]);
   const [showArchivesNav, setShowArchivesNav] = useState(false);
+  const [collapsedParents, setCollapsedParents] = useState<Set<string>>(
+    () => new Set()
+  );
   const [selectedResourceTag, setSelectedResourceTag] = useState<string>('');
   const [isSyncingDrive, setIsSyncingDrive] = useState(false);
 
@@ -751,6 +755,43 @@ export function App() {
     }
   };
 
+  const handleAttachToParent = async (
+    targetBucket: ParaBucket,
+    parentFileId: string
+  ) => {
+    if (!token || !folderMap || !activeFile) return;
+    try {
+      if (activeFile.bucket !== targetBucket) {
+        await driveApi.moveDriveFile(
+          token,
+          activeFile.id,
+          folderMap.folders[activeFile.bucket],
+          folderMap.folders[targetBucket]
+        );
+      }
+      const nextMeta = { ...noteMeta, parentId: parentFileId };
+      setNoteMeta(nextMeta);
+      await saveCurrentNote(nextMeta);
+      const updated = { ...activeFile, bucket: targetBucket };
+      setFiles((prev) =>
+        prev.map((f) => (f.id === activeFile.id ? updated : f))
+      );
+      setActiveFile(updated);
+      setActiveBucket(targetBucket);
+    } catch (err) {
+      handleApiError(err);
+    }
+  };
+
+  const handleCreateChildNote = async (
+    bucket: ParaBucket,
+    parentFileId: string
+  ) => {
+    const title = window.prompt('請輸入子事件名稱：')?.trim();
+    if (!title) return;
+    await createNoteInBucket(bucket, title, { parentId: parentFileId });
+  };
+
 
   const handleRenameActiveFile = async (newTitle: string) => {
     if (!token || !activeFile) return;
@@ -911,6 +952,13 @@ export function App() {
       if (activeBucket !== 'resources' || !selectedResourceTag) return true;
       return (metaMap[f.id]?.tags ?? []).includes(selectedResourceTag);
     });
+
+  // 甘特圖與看板聚焦於頂層主專案（不含子事件）
+  const topLevelBucketFiles = bucketFiles.filter(
+    (f) =>
+      !metaMap[f.id]?.parentId ||
+      !bucketFiles.some((p) => p.id === metaMap[f.id]?.parentId)
+  );
   const inboxCount = files.filter((f) => f.bucket === 'inbox').length;
   const archivesCount = files.filter((f) => f.bucket === 'archives').length;
   const coreBuckets = PARA_BUCKETS.filter(
@@ -1223,7 +1271,7 @@ export function App() {
 
             {projectViewMode === 'gantt' ? (
               <ProjectGanttView
-                projects={bucketFiles}
+                projects={topLevelBucketFiles}
                 metaMap={metaMap}
                 onOpenProject={(f) => {
                   setProjectViewMode('notes');
@@ -1233,7 +1281,7 @@ export function App() {
               />
             ) : (
               <ProjectKanbanView
-                projects={bucketFiles}
+                projects={topLevelBucketFiles}
                 metaMap={metaMap}
                 onOpenProject={(f) => {
                   setProjectViewMode('notes');
@@ -1352,58 +1400,123 @@ export function App() {
                     此分類尚無筆記
                   </div>
                 ) : (
-                  bucketFiles.map((file) => {
+                  topLevelBucketFiles.map((file) => {
                     const isActive = activeFile?.id === file.id;
                     const fMeta = metaMap[file.id];
                     const countdown =
                       activeBucket === 'projects'
                         ? getDeadlineCountdown(fMeta?.deadline)
                         : null;
+                    const children = bucketFiles.filter(
+                      (c) => metaMap[c.id]?.parentId === file.id
+                    );
+                    const isCollapsed = collapsedParents.has(file.id);
+
                     return (
-                      <button
-                        key={file.id}
-                        onClick={() => void openFile(file)}
-                        className={`w-full text-left px-3.5 py-2.5 transition-colors cursor-pointer ${
-                          isActive ? 'bg-amber-50/90' : 'hover:bg-stone-50'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-1.5">
-                          <div
-                            className={`text-xs font-medium truncate ${
-                              isActive ? 'text-amber-950' : 'text-stone-800'
+                      <div key={file.id}>
+                        <div
+                          className={`flex items-stretch transition-colors ${
+                            isActive ? 'bg-amber-50/90' : 'hover:bg-stone-50'
+                          }`}
+                        >
+                          {children.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setCollapsedParents((prev) => {
+                                  const next = new Set(prev);
+                                  if (next.has(file.id)) next.delete(file.id);
+                                  else next.add(file.id);
+                                  return next;
+                                });
+                              }}
+                              className="pl-2 pr-0.5 text-stone-400 hover:text-stone-700 cursor-pointer flex items-center"
+                              title={isCollapsed ? '展開子事件' : '收合子事件'}
+                            >
+                              {isCollapsed ? (
+                                <ChevronRight className="w-3.5 h-3.5" />
+                              ) : (
+                                <ChevronDown className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                          )}
+                          <button
+                            onClick={() => void openFile(file)}
+                            className={`flex-1 min-w-0 text-left py-2.5 pr-3.5 cursor-pointer ${
+                              children.length > 0 ? 'pl-1.5' : 'pl-3.5'
                             }`}
                           >
-                            {stripFileExtension(file.name)}
+                            <div className="flex items-center justify-between gap-1.5">
+                              <div
+                                className={`text-xs font-medium truncate ${
+                                  isActive ? 'text-amber-950' : 'text-stone-800'
+                                }`}
+                              >
+                                {stripFileExtension(file.name)}
+                              </div>
+                              <div className="flex items-center gap-1 shrink-0">
+                                {children.length > 0 && (
+                                  <span className="text-[9px] px-1.5 py-0.2 rounded-full bg-stone-100 text-stone-600 font-medium">
+                                    {children.length}
+                                  </span>
+                                )}
+                                {countdown && (
+                                  <span
+                                    className={`text-[9px] px-1.5 py-0.2 rounded-full font-medium ${
+                                      countdown.tone === 'overdue'
+                                        ? 'bg-red-100 text-red-700'
+                                        : countdown.tone === 'soon'
+                                        ? 'bg-amber-100 text-amber-800'
+                                        : 'bg-stone-100 text-stone-500'
+                                    }`}
+                                  >
+                                    {countdown.label}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                            <div className="flex items-center justify-between text-[10px] text-stone-400 mt-0.5">
+                              <span>
+                                {file.modifiedTime
+                                  ? new Date(
+                                      file.modifiedTime
+                                    ).toLocaleDateString('zh-TW')
+                                  : ''}
+                              </span>
+                              {fMeta?.area && (
+                                <span className="truncate max-w-[100px] text-stone-500">
+                                  {fMeta.area}
+                                </span>
+                              )}
+                            </div>
+                          </button>
+                        </div>
+
+                        {/* 子事件縮排樹狀列 */}
+                        {children.length > 0 && !isCollapsed && (
+                          <div className="bg-stone-50/70 border-t border-stone-100 divide-y divide-stone-100">
+                            {children.map((child) => {
+                              const isChildActive = activeFile?.id === child.id;
+                              return (
+                                <button
+                                  key={child.id}
+                                  onClick={() => void openFile(child)}
+                                  className={`w-full text-left pl-6 pr-3.5 py-2 flex items-center gap-1.5 transition-colors cursor-pointer ${
+                                    isChildActive
+                                      ? 'bg-amber-50 text-amber-950'
+                                      : 'hover:bg-stone-100/70 text-stone-700'
+                                  }`}
+                                >
+                                  <CornerDownRight className="w-3 h-3 text-stone-400 shrink-0" />
+                                  <span className="text-[11px] font-medium truncate flex-1">
+                                    {stripFileExtension(child.name)}
+                                  </span>
+                                </button>
+                              );
+                            })}
                           </div>
-                          {countdown && (
-                            <span
-                              className={`text-[9px] px-1.5 py-0.2 rounded-full shrink-0 font-medium ${
-                                countdown.tone === 'overdue'
-                                  ? 'bg-red-100 text-red-700'
-                                  : countdown.tone === 'soon'
-                                  ? 'bg-amber-100 text-amber-800'
-                                  : 'bg-stone-100 text-stone-500'
-                              }`}
-                            >
-                              {countdown.label}
-                            </span>
-                          )}
-                        </div>
-                        <div className="flex items-center justify-between text-[10px] text-stone-400 mt-0.5">
-                          <span>
-                            {file.modifiedTime
-                              ? new Date(file.modifiedTime).toLocaleDateString(
-                                  'zh-TW'
-                                )
-                              : ''}
-                          </span>
-                          {fMeta?.area && (
-                            <span className="truncate max-w-[100px] text-stone-500">
-                              {fMeta.area}
-                            </span>
-                          )}
-                        </div>
-                      </button>
+                        )}
+                      </div>
                     );
                   })
                 )}
@@ -1474,6 +1587,8 @@ export function App() {
                     saveCurrentNote(undefined, overrideHtml)
                   }
                   onMoveBucket={handleMoveBucket}
+                  onAttachToParent={handleAttachToParent}
+                  onCreateChildNote={handleCreateChildNote}
                   onRenameFile={handleRenameActiveFile}
                   onTrash={handleTrashActiveFile}
                   onOpenFile={(f) => void openFile(f)}
@@ -1499,6 +1614,8 @@ export function App() {
                   }}
                   onSave={() => saveCurrentNote()}
                   onMoveBucket={handleMoveBucket}
+                  onAttachToParent={handleAttachToParent}
+                  onCreateChildNote={handleCreateChildNote}
                   onRenameFile={handleRenameActiveFile}
                   onTrash={handleTrashActiveFile}
                   onOpenFile={(f) => void openFile(f)}

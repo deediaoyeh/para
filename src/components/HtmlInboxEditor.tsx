@@ -58,6 +58,14 @@ interface HtmlInboxEditorProps {
   onChangeMeta: (patch: Partial<ParaNoteMeta>) => void;
   onSave: (overrideHtml?: string) => Promise<void>;
   onMoveBucket: (target: ParaBucket) => Promise<void>;
+  onAttachToParent?: (
+    targetBucket: ParaBucket,
+    parentFileId: string
+  ) => Promise<void>;
+  onCreateChildNote?: (
+    bucket: ParaBucket,
+    parentFileId: string
+  ) => Promise<void>;
   onRenameFile: (newTitle: string) => Promise<void>;
   onTrash: () => Promise<void>;
   onOpenFile: (file: ParaDriveFile) => void;
@@ -99,6 +107,8 @@ export function HtmlInboxEditor({
   onChangeMeta,
   onSave,
   onMoveBucket,
+  onAttachToParent,
+  onCreateChildNote,
   onRenameFile,
   onTrash,
   onOpenFile,
@@ -547,6 +557,8 @@ export function HtmlInboxEditor({
             metaMap={metaMap}
             onChangeMeta={onChangeMeta}
             onMoveBucket={onMoveBucket}
+            onAttachToParent={onAttachToParent}
+            onCreateChildNote={onCreateChildNote}
             onOpenFile={onOpenFile}
             onCreateProjectFromArea={onCreateProjectFromArea}
           />

@@ -47,6 +47,7 @@ export interface ParaNoteMeta {
   autoProgress?: boolean;
   deliverable?: string;
   area?: string;
+  parentId?: string;
   sourceUrl?: string;
   lastReviewedAt?: string;
   milestones?: ProjectMilestone[];
