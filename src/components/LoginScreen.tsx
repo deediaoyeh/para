@@ -14,7 +14,7 @@ export function LoginScreen({
   isLoading,
 }: LoginScreenProps) {
   const [clientId, setClientId] = useState(getSavedClientId);
-  const [showConfig, setShowConfig] = useState(!getSavedClientId());
+  const [showConfig] = useState(!getSavedClientId());
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -39,7 +39,7 @@ export function LoginScreen({
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
-          {showConfig ? (
+          {showConfig && (
             <div>
               <label className="block text-xs font-medium text-stone-700 mb-1.5">
                 Google 授權用戶端編號（Client ID）
@@ -62,19 +62,6 @@ export function LoginScreen({
                 </code>
                 ）。
               </p>
-            </div>
-          ) : (
-            <div className="flex items-center justify-between bg-stone-50 border border-stone-200 rounded-lg px-3 py-2 text-xs text-stone-600">
-              <span className="truncate max-w-[240px]">
-                已設定授權編號：{clientId}
-              </span>
-              <button
-                type="button"
-                onClick={() => setShowConfig(true)}
-                className="text-amber-700 hover:underline font-medium shrink-0"
-              >
-                更改
-              </button>
             </div>
           )}
 
