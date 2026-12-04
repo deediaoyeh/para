@@ -1,16 +1,39 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { EditorContent, useEditor } from '@tiptap/react';
+import StarterKit from '@tiptap/starter-kit';
+import Underline from '@tiptap/extension-underline';
+import TextAlign from '@tiptap/extension-text-align';
+import Highlight from '@tiptap/extension-highlight';
+import { TextStyle } from '@tiptap/extension-text-style';
+import Color from '@tiptap/extension-color';
+import TaskList from '@tiptap/extension-task-list';
+import TaskItem from '@tiptap/extension-task-item';
+import { Table } from '@tiptap/extension-table';
+import TableRow from '@tiptap/extension-table-row';
+import TableCell from '@tiptap/extension-table-cell';
+import TableHeader from '@tiptap/extension-table-header';
 import {
+  AlignCenter,
+  AlignLeft,
+  AlignRight,
   Archive,
   Bold,
   BookOpen,
   Check,
+  CheckSquare,
+  Code,
   Code2,
   Eye,
+  FileCode2,
   Film,
   FolderInput,
   Heading1,
   Heading2,
+  Heading3,
+  Highlighter,
   ImagePlus,
+  IndentDecrease,
+  IndentIncrease,
   Italic,
   Link2,
   List,
@@ -18,14 +41,18 @@ import {
   Loader2,
   Mic,
   MicOff,
+  Minus,
   Paperclip,
   Pencil,
   Quote,
+  Redo2,
   RemoveFormatting,
   Save,
   Strikethrough,
+  Table2,
   Trash2,
-  Underline,
+  Underline as UnderlineIcon,
+  Undo2,
   X,
 } from 'lucide-react';
 import {
@@ -36,12 +63,15 @@ import {
   type ParaNoteMeta,
 } from '../types/para';
 import {
-  deleteDriveFilePermanently,
   fetchDriveFileBlobUrl,
   uploadAttachmentFile,
 } from '../services/googleDrive';
-import { removeDriveAttachmentFromHtml } from '../utils/htmlAttachments';
 import { getSpeechRecognitionCtor, stripFileExtension } from '../utils/paraHelpers';
+import {
+  DriveImageExtension,
+  IndentExtension,
+  ParaLinkExtension,
+} from '../utils/tiptapIndent';
 import { NoteMetaHeader } from './NoteMetaHeader';
 
 interface HtmlInboxEditorProps {
@@ -81,16 +111,16 @@ function escapeHtml(text: string): string {
     .replace(/"/g, '&quot;');
 }
 
-/** 將編輯器 DOM 中暫時性的 blob: URL 還原為可持久化的 Google Drive 參照，保留 data-drive-file-id */
-function serializeCleanHtml(container: HTMLElement): string {
-  const clone = container.cloneNode(true) as HTMLElement;
-  clone.querySelectorAll<HTMLImageElement>('img[data-drive-file-id]').forEach((img) => {
+/** 儲存前將暫時性的 blob: URL 還原為可持久化的 Google Drive 參照 */
+function normalizeHtmlForStorage(rawHtml: string): string {
+  const doc = new DOMParser().parseFromString(rawHtml, 'text/html');
+  doc.querySelectorAll<HTMLImageElement>('img[data-drive-file-id]').forEach((img) => {
     const fileId = img.getAttribute('data-drive-file-id');
     if (fileId) {
       img.setAttribute('src', `https://drive.google.com/uc?export=view&id=${fileId}`);
     }
   });
-  return clone.innerHTML;
+  return doc.body.innerHTML;
 }
 
 export function HtmlInboxEditor({
@@ -115,17 +145,15 @@ export function HtmlInboxEditor({
   onCreateProjectFromArea,
   onError,
 }: HtmlInboxEditorProps) {
-  const editorRef = useRef<HTMLDivElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
   const videoInputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const blobUrlCacheRef = useRef<Map<string, string>>(new Map());
-  const isInternalChangeRef = useRef(false);
+  const isInternalUpdateRef = useRef(false);
   const dragCounterRef = useRef(0);
 
   const [showSource, setShowSource] = useState(false);
   const [uploadingLabel, setUploadingLabel] = useState<string | null>(null);
-  const [deletingFileId, setDeletingFileId] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [showResourcePicker, setShowResourcePicker] = useState(false);
   const [resourceQuery, setResourceQuery] = useState('');
@@ -133,23 +161,6 @@ export function HtmlInboxEditor({
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState('');
   const speechRecRef = useRef<{ stop: () => void } | null>(null);
-
-  useEffect(() => {
-    setIsEditingTitle(false);
-    setTitleDraft(stripFileExtension(file.name));
-  }, [file.id, file.name]);
-
-  const commitTitleRename = async () => {
-    const trimmed = titleDraft.trim();
-    const current = stripFileExtension(file.name);
-    if (!trimmed || trimmed === current) {
-      setIsEditingTitle(false);
-      setTitleDraft(current);
-      return;
-    }
-    await onRenameFile(trimmed);
-    setIsEditingTitle(false);
-  };
 
   const hasSpeechSupport = Boolean(getSpeechRecognitionCtor());
   const resourceFiles = useMemo(
@@ -164,53 +175,60 @@ export function HtmlInboxEditor({
     [allFiles, file.id, resourceQuery]
   );
 
-  const handleDeleteAttachment = useCallback(
-    async (fileId: string, label: string) => {
-      if (deletingFileId) return;
-      const confirmed = window.confirm(
-        `確定刪除「${label}」並永久清除 Google 雲端硬碟中的對應檔案？（此動作無法復原，可立即釋放雲端空間）`
-      );
-      if (!confirmed) return;
-
-      setDeletingFileId(fileId);
-      try {
-        await deleteDriveFilePermanently(token, fileId);
-
-        const cachedBlob = blobUrlCacheRef.current.get(fileId);
-        if (cachedBlob) {
-          URL.revokeObjectURL(cachedBlob);
-          blobUrlCacheRef.current.delete(fileId);
-        }
-
-        const currentHtml =
-          !showSource && editorRef.current
-            ? serializeCleanHtml(editorRef.current)
-            : html;
-        const nextHtml = removeDriveAttachmentFromHtml(currentHtml, fileId);
-        if (Array.isArray(meta.attachments)) {
-          onChangeMeta({
-            attachments: meta.attachments.filter((a) => a.id !== fileId),
-          });
-        }
-
-        isInternalChangeRef.current = false;
-        onChangeHtml(nextHtml);
-        await onSave(nextHtml);
-      } catch (err) {
-        onError(err);
-      } finally {
-        setDeletingFileId(null);
-      }
+  const editor = useEditor({
+    extensions: [
+      StarterKit.configure({
+        heading: { levels: [1, 2, 3] },
+      }),
+      Underline,
+      TextStyle,
+      Color,
+      Highlight.configure({ multicolor: true }),
+      TextAlign.configure({
+        types: ['heading', 'paragraph'],
+      }),
+      TaskList,
+      TaskItem.configure({ nested: true }),
+      Table.configure({ resizable: true }),
+      TableRow,
+      TableHeader,
+      TableCell,
+      IndentExtension,
+      DriveImageExtension,
+      ParaLinkExtension.configure({
+        openOnClick: false,
+      }),
+    ],
+    content: html || '<p></p>',
+    onUpdate: ({ editor: ed }) => {
+      isInternalUpdateRef.current = true;
+      onChangeHtml(normalizeHtmlForStorage(ed.getHTML()));
     },
-    [deletingFileId, token, showSource, html, meta.attachments, onChangeMeta, onChangeHtml, onSave, onError]
-  );
+    editorProps: {
+      attributes: {
+        class: 'p-6 min-h-full text-sm focus:outline-none',
+      },
+      handleClick: (_view, _pos, event) => {
+        const target = event.target as HTMLElement | null;
+        const noteLink = target?.closest<HTMLElement>('[data-para-note-id]');
+        if (noteLink) {
+          event.preventDefault();
+          const noteId = noteLink.getAttribute('data-para-note-id');
+          const targetFile = allFiles.find((f) => f.id === noteId);
+          if (targetFile) onOpenFile(targetFile);
+          return true;
+        }
+        return false;
+      },
+    },
+  });
 
-  // 將編輯器中帶有 data-drive-file-id 的圖片載入成授權後的 Blob URL，確保私有雲端圖片不破圖
+  // 載入帶 data-drive-file-id 的私人雲端圖片成授權 Blob URL
   const hydrateDriveImages = useCallback(async () => {
-    const container = editorRef.current;
-    if (!container) return;
+    const dom = editor?.view?.dom;
+    if (!dom) return;
     const imgs = Array.from(
-      container.querySelectorAll<HTMLImageElement>('img[data-drive-file-id]')
+      dom.querySelectorAll<HTMLImageElement>('img[data-drive-file-id]')
     );
     for (const img of imgs) {
       const fileId = img.getAttribute('data-drive-file-id');
@@ -225,25 +243,27 @@ export function HtmlInboxEditor({
         blobUrlCacheRef.current.set(fileId, blobUrl);
         img.src = blobUrl;
       } catch {
-        // 若單張圖片讀取失敗則保留原連結，不中斷整體編輯
+        // 單張讀取失敗不中斷整體編輯
       }
     }
-  }, [token]);
+  }, [editor, token]);
 
-  // 切換檔案或由原始碼切回視覺化編輯時同步 DOM
+  // 切換筆記或由原始碼切回視覺化編輯時同步內容
   useEffect(() => {
-    if (showSource) return;
-    const container = editorRef.current;
-    if (!container) return;
-    if (isInternalChangeRef.current) {
-      isInternalChangeRef.current = false;
+    if (!editor || showSource) return;
+    if (isInternalUpdateRef.current) {
+      isInternalUpdateRef.current = false;
       return;
     }
-    container.innerHTML = html || '<p><br></p>';
-    void hydrateDriveImages();
-  }, [file.id, html, showSource, hydrateDriveImages]);
+    editor.commands.setContent(html || '<p></p>', { emitUpdate: false });
+    setTimeout(() => void hydrateDriveImages(), 30);
+  }, [editor, file.id, html, showSource, hydrateDriveImages]);
 
-  // 元件卸載時釋放 Blob URLs
+  useEffect(() => {
+    setIsEditingTitle(false);
+    setTitleDraft(stripFileExtension(file.name));
+  }, [file.id, file.name]);
+
   useEffect(() => {
     const cache = blobUrlCacheRef.current;
     return () => {
@@ -252,43 +272,37 @@ export function HtmlInboxEditor({
     };
   }, []);
 
-  const syncDomToParent = useCallback(() => {
-    const container = editorRef.current;
-    if (!container) return;
-    isInternalChangeRef.current = true;
-    onChangeHtml(serializeCleanHtml(container));
-  }, [onChangeHtml]);
-
-  const execCmd = (command: string, value?: string) => {
-    editorRef.current?.focus();
-    document.execCommand(command, false, value);
-    syncDomToParent();
+  const commitTitleRename = async () => {
+    const trimmed = titleDraft.trim();
+    const current = stripFileExtension(file.name);
+    if (!trimmed || trimmed === current) {
+      setIsEditingTitle(false);
+      setTitleDraft(current);
+      return;
+    }
+    await onRenameFile(trimmed);
+    setIsEditingTitle(false);
   };
 
   const handleInsertLink = () => {
-    const url = window.prompt('請輸入超連結網址（含 https://）：')?.trim();
-    if (!url) return;
-    execCmd('createLink', url);
-  };
-
-  const insertHtmlAtCursor = (snippet: string) => {
-    const container = editorRef.current;
-    if (!container) return;
-    container.focus();
-    const inserted = document.execCommand('insertHTML', false, snippet);
-    if (!inserted) {
-      container.insertAdjacentHTML('beforeend', snippet);
+    if (!editor) return;
+    const prevUrl = editor.getAttributes('link').href || '';
+    const url = window.prompt('請輸入超連結網址（含 https://）：', prevUrl);
+    if (url === null) return;
+    if (url.trim() === '') {
+      editor.chain().focus().unsetLink().run();
+      return;
     }
-    syncDomToParent();
+    editor.chain().focus().setLink({ href: url.trim() }).run();
   };
 
   const handleInsertResourceRef = (resFile: ParaDriveFile) => {
     const label = escapeHtml(stripFileExtension(resFile.name));
-    const snippet = `<p><a href="#para-note-${resFile.id}" data-para-note-id="${resFile.id}" class="drive-attachment-card" contenteditable="false">📚 引用資源：<span>${label}</span></a></p><p><br></p>`;
+    const snippet = `<p><a href="#para-note-${resFile.id}" data-para-note-id="${resFile.id}" class="drive-attachment-card">📚 引用資源：${label}</a></p>`;
     if (showSource) {
       onChangeHtml(`${html}\n${snippet}`);
-    } else {
-      insertHtmlAtCursor(snippet);
+    } else if (editor) {
+      editor.chain().focus().insertContent(snippet).run();
     }
     setShowResourcePicker(false);
     setResourceQuery('');
@@ -313,8 +327,12 @@ export function HtmlInboxEditor({
           chunk += e.results[i][0].transcript;
         }
       }
-      if (chunk.trim()) {
-        insertHtmlAtCursor(`<p>${escapeHtml(chunk.trim())}</p>`);
+      if (chunk.trim() && editor) {
+        editor
+          .chain()
+          .focus()
+          .insertContent(`<p>${escapeHtml(chunk.trim())}</p>`)
+          .run();
       }
     };
     rec.onerror = () => setIsDictating(false);
@@ -361,12 +379,11 @@ export function HtmlInboxEditor({
           webViewLink: uploaded.webViewLink,
         });
 
-        // 正文僅插入純淨圖片本體（不含任何檔名、大小或刪除按鈕）；影片與附加檔案統一整理至右側面板
         if (kind === 'image') {
           const localBlobUrl = URL.createObjectURL(item);
           blobUrlCacheRef.current.set(uploaded.id, localBlobUrl);
           visualSnippets.push(
-            `<p><img src="${localBlobUrl}" data-drive-file-id="${uploaded.id}" alt="${safeName}" /></p>`
+            `<img src="${localBlobUrl}" data-drive-file-id="${uploaded.id}" alt="${safeName}" />`
           );
           sourceSnippets.push(
             `<p><img src="https://drive.google.com/uc?export=view&id=${uploaded.id}" data-drive-file-id="${uploaded.id}" alt="${safeName}" /></p>`
@@ -384,9 +401,10 @@ export function HtmlInboxEditor({
 
     if (visualSnippets.length > 0) {
       if (showSource) {
-        onChangeHtml(`${html}\n${sourceSnippets.join('\n')}\n<p><br></p>`);
-      } else {
-        insertHtmlAtCursor(`${visualSnippets.join('')}<p><br></p>`);
+        onChangeHtml(`${html}\n${sourceSnippets.join('\n')}`);
+      } else if (editor) {
+        editor.chain().focus().insertContent(visualSnippets.join('')).run();
+        setTimeout(() => void hydrateDriveImages(), 30);
       }
     }
 
@@ -451,6 +469,13 @@ export function HtmlInboxEditor({
       await uploadAndInsertFiles(droppedFiles);
     }
   };
+
+  const toolBtn = (active: boolean) =>
+    `p-1.5 rounded cursor-pointer transition-colors ${
+      active
+        ? 'bg-stone-900 text-white'
+        : 'text-stone-700 hover:bg-stone-200/70'
+    }`;
 
   return (
     <div className="flex-1 flex flex-col h-full min-w-0 bg-white">
@@ -636,102 +661,300 @@ export function HtmlInboxEditor({
         </div>
       </div>
 
-      {/* HTML Formatting & Media Upload Toolbar */}
+      {/* Full HTML Rich Editor Toolbar */}
       <div className="px-4 py-2 border-b border-stone-200 bg-stone-50/80 flex flex-wrap items-center gap-1">
-        {!showSource && (
+        {!showSource && editor && (
           <>
+            {/* Undo / Redo */}
             <button
               type="button"
-              onClick={() => execCmd('formatBlock', 'H1')}
-              className="p-1.5 rounded hover:bg-stone-200/70 text-stone-700 cursor-pointer"
+              onClick={() => editor.chain().focus().undo().run()}
+              disabled={!editor.can().undo()}
+              className="p-1.5 rounded text-stone-700 hover:bg-stone-200/70 disabled:opacity-30 cursor-pointer"
+              title="復原 (⌘Z)"
+            >
+              <Undo2 className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => editor.chain().focus().redo().run()}
+              disabled={!editor.can().redo()}
+              className="p-1.5 rounded text-stone-700 hover:bg-stone-200/70 disabled:opacity-30 cursor-pointer"
+              title="重做 (⌘⇧Z)"
+            >
+              <Redo2 className="w-4 h-4" />
+            </button>
+            <span className="w-px h-4 bg-stone-300 mx-1" />
+
+            {/* Headings */}
+            <button
+              type="button"
+              onClick={() =>
+                editor.chain().focus().toggleHeading({ level: 1 }).run()
+              }
+              className={toolBtn(editor.isActive('heading', { level: 1 }))}
               title="大標題 (H1)"
             >
               <Heading1 className="w-4 h-4" />
             </button>
             <button
               type="button"
-              onClick={() => execCmd('formatBlock', 'H2')}
-              className="p-1.5 rounded hover:bg-stone-200/70 text-stone-700 cursor-pointer"
+              onClick={() =>
+                editor.chain().focus().toggleHeading({ level: 2 }).run()
+              }
+              className={toolBtn(editor.isActive('heading', { level: 2 }))}
               title="中標題 (H2)"
             >
               <Heading2 className="w-4 h-4" />
             </button>
-            <span className="w-px h-4 bg-stone-300 mx-1" />
             <button
               type="button"
-              onClick={() => execCmd('bold')}
-              className="p-1.5 rounded hover:bg-stone-200/70 text-stone-700 cursor-pointer"
-              title="粗體"
+              onClick={() =>
+                editor.chain().focus().toggleHeading({ level: 3 }).run()
+              }
+              className={toolBtn(editor.isActive('heading', { level: 3 }))}
+              title="小標題 (H3)"
+            >
+              <Heading3 className="w-4 h-4" />
+            </button>
+            <span className="w-px h-4 bg-stone-300 mx-1" />
+
+            {/* Inline Marks */}
+            <button
+              type="button"
+              onClick={() => editor.chain().focus().toggleBold().run()}
+              className={toolBtn(editor.isActive('bold'))}
+              title="粗體 (⌘B)"
             >
               <Bold className="w-4 h-4" />
             </button>
             <button
               type="button"
-              onClick={() => execCmd('italic')}
-              className="p-1.5 rounded hover:bg-stone-200/70 text-stone-700 cursor-pointer"
-              title="斜體"
+              onClick={() => editor.chain().focus().toggleItalic().run()}
+              className={toolBtn(editor.isActive('italic'))}
+              title="斜體 (⌘I)"
             >
               <Italic className="w-4 h-4" />
             </button>
             <button
               type="button"
-              onClick={() => execCmd('underline')}
-              className="p-1.5 rounded hover:bg-stone-200/70 text-stone-700 cursor-pointer"
-              title="底線"
+              onClick={() => editor.chain().focus().toggleUnderline().run()}
+              className={toolBtn(editor.isActive('underline'))}
+              title="底線 (⌘U)"
             >
-              <Underline className="w-4 h-4" />
+              <UnderlineIcon className="w-4 h-4" />
             </button>
             <button
               type="button"
-              onClick={() => execCmd('strikeThrough')}
-              className="p-1.5 rounded hover:bg-stone-200/70 text-stone-700 cursor-pointer"
+              onClick={() => editor.chain().focus().toggleStrike().run()}
+              className={toolBtn(editor.isActive('strike'))}
               title="刪除線"
             >
               <Strikethrough className="w-4 h-4" />
             </button>
-            <span className="w-px h-4 bg-stone-300 mx-1" />
             <button
               type="button"
-              onClick={() => execCmd('insertUnorderedList')}
-              className="p-1.5 rounded hover:bg-stone-200/70 text-stone-700 cursor-pointer"
+              onClick={() => editor.chain().focus().toggleHighlight().run()}
+              className={toolBtn(editor.isActive('highlight'))}
+              title="螢光重點標記"
+            >
+              <Highlighter className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => editor.chain().focus().toggleCode().run()}
+              className={toolBtn(editor.isActive('code'))}
+              title="行內程式碼"
+            >
+              <Code className="w-4 h-4" />
+            </button>
+            <span className="w-px h-4 bg-stone-300 mx-1" />
+
+            {/* Indent & Alignment */}
+            <button
+              type="button"
+              onClick={() => {
+                if (editor.isActive('listItem')) {
+                  editor.chain().focus().liftListItem('listItem').run();
+                } else if (editor.isActive('taskItem')) {
+                  editor.chain().focus().liftListItem('taskItem').run();
+                } else {
+                  editor.chain().focus().outdent().run();
+                }
+              }}
+              className="p-1.5 rounded text-stone-700 hover:bg-stone-200/70 cursor-pointer"
+              title="減少縮排 (Shift + Tab)"
+            >
+              <IndentDecrease className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (editor.isActive('listItem')) {
+                  editor.chain().focus().sinkListItem('listItem').run();
+                } else if (editor.isActive('taskItem')) {
+                  editor.chain().focus().sinkListItem('taskItem').run();
+                } else {
+                  editor.chain().focus().indent().run();
+                }
+              }}
+              className="p-1.5 rounded text-stone-700 hover:bg-stone-200/70 cursor-pointer"
+              title="增加縮排 (Tab)"
+            >
+              <IndentIncrease className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => editor.chain().focus().setTextAlign('left').run()}
+              className={toolBtn(editor.isActive({ textAlign: 'left' }))}
+              title="靠左對齊"
+            >
+              <AlignLeft className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                editor.chain().focus().setTextAlign('center').run()
+              }
+              className={toolBtn(editor.isActive({ textAlign: 'center' }))}
+              title="置中對齊"
+            >
+              <AlignCenter className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => editor.chain().focus().setTextAlign('right').run()}
+              className={toolBtn(editor.isActive({ textAlign: 'right' }))}
+              title="靠右對齊"
+            >
+              <AlignRight className="w-4 h-4" />
+            </button>
+            <span className="w-px h-4 bg-stone-300 mx-1" />
+
+            {/* Lists & Blocks */}
+            <button
+              type="button"
+              onClick={() => editor.chain().focus().toggleBulletList().run()}
+              className={toolBtn(editor.isActive('bulletList'))}
               title="項目清單"
             >
               <List className="w-4 h-4" />
             </button>
             <button
               type="button"
-              onClick={() => execCmd('insertOrderedList')}
-              className="p-1.5 rounded hover:bg-stone-200/70 text-stone-700 cursor-pointer"
+              onClick={() => editor.chain().focus().toggleOrderedList().run()}
+              className={toolBtn(editor.isActive('orderedList'))}
               title="編號清單"
             >
               <ListOrdered className="w-4 h-4" />
             </button>
             <button
               type="button"
-              onClick={() => execCmd('formatBlock', 'BLOCKQUOTE')}
-              className="p-1.5 rounded hover:bg-stone-200/70 text-stone-700 cursor-pointer"
+              onClick={() => editor.chain().focus().toggleTaskList().run()}
+              className={toolBtn(editor.isActive('taskList'))}
+              title="待辦核取方塊清單"
+            >
+              <CheckSquare className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => editor.chain().focus().toggleBlockquote().run()}
+              className={toolBtn(editor.isActive('blockquote'))}
               title="引用區塊"
             >
               <Quote className="w-4 h-4" />
             </button>
             <button
               type="button"
+              onClick={() => editor.chain().focus().toggleCodeBlock().run()}
+              className={toolBtn(editor.isActive('codeBlock'))}
+              title="程式碼區塊"
+            >
+              <FileCode2 className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => editor.chain().focus().setHorizontalRule().run()}
+              className="p-1.5 rounded text-stone-700 hover:bg-stone-200/70 cursor-pointer"
+              title="插入分隔線"
+            >
+              <Minus className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
               onClick={handleInsertLink}
-              className="p-1.5 rounded hover:bg-stone-200/70 text-stone-700 cursor-pointer"
-              title="插入超連結"
+              className={toolBtn(editor.isActive('link'))}
+              title="插入/編輯超連結"
             >
               <Link2 className="w-4 h-4" />
             </button>
             <button
               type="button"
-              onClick={() => execCmd('removeFormat')}
-              className="p-1.5 rounded hover:bg-stone-200/70 text-stone-700 cursor-pointer"
-              title="清除文字格式"
+              onClick={() =>
+                editor
+                  .chain()
+                  .focus()
+                  .insertTable({ rows: 3, cols: 3, withHeaderRow: true })
+                  .run()
+              }
+              className={toolBtn(editor.isActive('table'))}
+              title="插入 3×3 表格"
+            >
+              <Table2 className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                editor.chain().focus().unsetAllMarks().clearNodes().run()
+              }
+              className="p-1.5 rounded text-stone-700 hover:bg-stone-200/70 cursor-pointer"
+              title="清除選取文字格式"
             >
               <RemoveFormatting className="w-4 h-4" />
             </button>
-            <span className="w-px h-4 bg-stone-300 mx-1.5" />
+            <span className="w-px h-4 bg-stone-300 mx-1" />
           </>
+        )}
+
+        {/* Table Contextual Controls */}
+        {!showSource && editor && editor.isActive('table') && (
+          <div className="flex items-center gap-1 bg-amber-50 border border-amber-200 rounded-md px-1.5 py-0.5 mr-1 text-[11px]">
+            <button
+              type="button"
+              onClick={() => editor.chain().focus().addRowAfter().run()}
+              className="px-1.5 py-0.5 hover:bg-amber-100 rounded text-amber-900 cursor-pointer"
+            >
+              +列
+            </button>
+            <button
+              type="button"
+              onClick={() => editor.chain().focus().addColumnAfter().run()}
+              className="px-1.5 py-0.5 hover:bg-amber-100 rounded text-amber-900 cursor-pointer"
+            >
+              +欄
+            </button>
+            <button
+              type="button"
+              onClick={() => editor.chain().focus().deleteRow().run()}
+              className="px-1.5 py-0.5 hover:bg-red-100 rounded text-red-700 cursor-pointer"
+            >
+              刪列
+            </button>
+            <button
+              type="button"
+              onClick={() => editor.chain().focus().deleteColumn().run()}
+              className="px-1.5 py-0.5 hover:bg-red-100 rounded text-red-700 cursor-pointer"
+            >
+              刪欄
+            </button>
+            <button
+              type="button"
+              onClick={() => editor.chain().focus().deleteTable().run()}
+              className="px-1.5 py-0.5 hover:bg-red-100 rounded text-red-700 cursor-pointer"
+            >
+              刪表
+            </button>
+          </div>
         )}
 
         {/* Media & Attachment Upload Buttons */}
@@ -739,33 +962,33 @@ export function HtmlInboxEditor({
           type="button"
           disabled={Boolean(uploadingLabel)}
           onClick={() => imageInputRef.current?.click()}
-          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-white border border-stone-200 hover:border-amber-500 text-stone-700 disabled:opacity-50 cursor-pointer"
+          className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium bg-white border border-stone-200 hover:border-amber-500 text-stone-700 disabled:opacity-50 cursor-pointer"
           title="上傳圖片至 Google 雲端硬碟並插入筆記"
         >
           <ImagePlus className="w-3.5 h-3.5 text-amber-700" />
-          匯入圖片
+          圖片
         </button>
 
         <button
           type="button"
           disabled={Boolean(uploadingLabel)}
           onClick={() => videoInputRef.current?.click()}
-          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-white border border-stone-200 hover:border-amber-500 text-stone-700 disabled:opacity-50 cursor-pointer"
-          title="上傳影片至 Google 雲端硬碟並嵌入播放器"
+          className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium bg-white border border-stone-200 hover:border-amber-500 text-stone-700 disabled:opacity-50 cursor-pointer"
+          title="上傳影片至 Google 雲端硬碟並整理於右側總覽"
         >
           <Film className="w-3.5 h-3.5 text-amber-700" />
-          匯入影片
+          影片
         </button>
 
         <button
           type="button"
           disabled={Boolean(uploadingLabel)}
           onClick={() => fileInputRef.current?.click()}
-          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-white border border-stone-200 hover:border-amber-500 text-stone-700 disabled:opacity-50 cursor-pointer"
-          title="上傳任意檔案（PDF、文件、壓縮檔等）至 Google 雲端硬碟"
+          className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium bg-white border border-stone-200 hover:border-amber-500 text-stone-700 disabled:opacity-50 cursor-pointer"
+          title="上傳檔案至 Google 雲端硬碟並整理於右側總覽"
         >
           <Paperclip className="w-3.5 h-3.5 text-amber-700" />
-          附加檔案
+          檔案
         </button>
 
         {/* Resource Reference Picker */}
@@ -773,7 +996,7 @@ export function HtmlInboxEditor({
           <button
             type="button"
             onClick={() => setShowResourcePicker((prev) => !prev)}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-white border border-stone-200 hover:border-amber-500 text-stone-700 cursor-pointer"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium bg-white border border-stone-200 hover:border-amber-500 text-stone-700 cursor-pointer"
             title="搜尋並插入 3. 資源庫內的筆記連結"
           >
             <BookOpen className="w-3.5 h-3.5 text-amber-700" />
@@ -816,7 +1039,7 @@ export function HtmlInboxEditor({
           <button
             type="button"
             onClick={toggleDictation}
-            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium border cursor-pointer ${
+            className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium border cursor-pointer ${
               isDictating
                 ? 'bg-red-50 border-red-300 text-red-700 animate-pulse'
                 : 'bg-white border-stone-200 hover:border-amber-500 text-stone-700'
@@ -826,12 +1049,12 @@ export function HtmlInboxEditor({
             {isDictating ? (
               <>
                 <MicOff className="w-3.5 h-3.5" />
-                停止語音
+                停止
               </>
             ) : (
               <>
                 <Mic className="w-3.5 h-3.5 text-amber-700" />
-                語音速記
+                語音
               </>
             )}
           </button>
@@ -854,6 +1077,7 @@ export function HtmlInboxEditor({
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         onDrop={(e) => void handleDrop(e)}
+        onPaste={(e) => void handlePaste(e)}
       >
         {isDragging && (
           <div className="absolute inset-0 z-10 flex items-center justify-center bg-amber-50/85 pointer-events-none">
@@ -871,41 +1095,7 @@ export function HtmlInboxEditor({
             className="w-full h-full resize-none p-6 text-sm leading-relaxed text-stone-800 font-mono focus:outline-none"
           />
         ) : (
-          <div
-            ref={editorRef}
-            contentEditable
-            suppressContentEditableWarning
-            onInput={syncDomToParent}
-            onPaste={(e) => void handlePaste(e)}
-            onClick={(e) => {
-              const target = e.target as HTMLElement | null;
-              const delBtn = target?.closest<HTMLElement>(
-                '[data-delete-drive-id]'
-              );
-              if (delBtn) {
-                e.preventDefault();
-                e.stopPropagation();
-                const id = delBtn.getAttribute('data-delete-drive-id');
-                const label =
-                  delBtn.getAttribute('data-delete-drive-label') || '此檔案';
-                if (id) {
-                  void handleDeleteAttachment(id, label);
-                }
-                return;
-              }
-              const noteLink = target?.closest<HTMLElement>('[data-para-note-id]');
-              if (noteLink) {
-                e.preventDefault();
-                e.stopPropagation();
-                const noteId = noteLink.getAttribute('data-para-note-id');
-                const targetFile = allFiles.find((f) => f.id === noteId);
-                if (targetFile) {
-                  onOpenFile(targetFile);
-                }
-              }
-            }}
-            className="html-editor-content min-h-full p-6 text-sm"
-          />
+          <EditorContent editor={editor} className="h-full" />
         )}
       </div>
     </div>
