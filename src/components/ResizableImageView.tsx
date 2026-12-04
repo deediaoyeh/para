@@ -96,17 +96,17 @@ export function ResizableImageView({
         src={resolvedSrc}
         alt={node.attrs.alt || ''}
         data-drive-file-id={driveFileId || undefined}
+        data-drag-handle
         style={{
           width: displayWidth ? '100%' : undefined,
           height: 'auto',
           margin: 0,
         }}
-        className={`block rounded-lg border transition-shadow ${
+        className={`block rounded-lg border transition-shadow cursor-grab active:cursor-grabbing ${
           selected || resizingWidth !== null
             ? 'ring-2 ring-amber-500 border-amber-500'
             : 'border-stone-200'
         }`}
-        draggable={false}
       />
 
       {/* 快速比例調整列（選取或懸停時顯示） */}

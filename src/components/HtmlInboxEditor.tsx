@@ -441,21 +441,22 @@ export function HtmlInboxEditor({
   };
 
   const handleDragEnter = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!e.dataTransfer.types.includes('Files')) return;
     e.preventDefault();
     e.stopPropagation();
     dragCounterRef.current += 1;
-    if (e.dataTransfer.types.includes('Files')) {
-      setIsDragging(true);
-    }
+    setIsDragging(true);
   };
 
   const handleDragOver = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!e.dataTransfer.types.includes('Files')) return;
     e.preventDefault();
     e.stopPropagation();
     e.dataTransfer.dropEffect = 'copy';
   };
 
   const handleDragLeave = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!e.dataTransfer.types.includes('Files')) return;
     e.preventDefault();
     e.stopPropagation();
     dragCounterRef.current = Math.max(0, dragCounterRef.current - 1);
@@ -465,14 +466,14 @@ export function HtmlInboxEditor({
   };
 
   const handleDrop = async (e: React.DragEvent<HTMLDivElement>) => {
+    if (!e.dataTransfer.types.includes('Files')) return;
+    const droppedFiles = extractDroppedFiles(e.dataTransfer);
+    if (droppedFiles.length === 0) return;
     e.preventDefault();
     e.stopPropagation();
     dragCounterRef.current = 0;
     setIsDragging(false);
-    const droppedFiles = extractDroppedFiles(e.dataTransfer);
-    if (droppedFiles.length > 0) {
-      await uploadAndInsertFiles(droppedFiles);
-    }
+    await uploadAndInsertFiles(droppedFiles);
   };
 
   const toolBtn = (active: boolean) =>

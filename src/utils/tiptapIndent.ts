@@ -118,6 +118,8 @@ export const IndentExtension = Extension.create({
 });
 
 export const DriveImageExtension = Image.extend({
+  draggable: true,
+
   addOptions() {
     const parentOpts = this.parent?.();
     return {
