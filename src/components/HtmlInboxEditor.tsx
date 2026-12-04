@@ -175,6 +175,9 @@ export function HtmlInboxEditor({
     [allFiles, file.id, resourceQuery]
   );
 
+  const tokenRef = useRef(token);
+  tokenRef.current = token;
+
   const editor = useEditor({
     extensions: [
       StarterKit.configure({
@@ -194,7 +197,9 @@ export function HtmlInboxEditor({
       TableHeader,
       TableCell,
       IndentExtension,
-      DriveImageExtension,
+      DriveImageExtension.configure({
+        getToken: () => tokenRef.current,
+      } as Record<string, unknown>),
       ParaLinkExtension.configure({
         openOnClick: false,
       }),

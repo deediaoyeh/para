@@ -1,6 +1,8 @@
 import { Extension } from '@tiptap/core';
 import Image from '@tiptap/extension-image';
 import Link from '@tiptap/extension-link';
+import { ReactNodeViewRenderer } from '@tiptap/react';
+import { ResizableImageView } from '../components/ResizableImageView';
 
 declare module '@tiptap/core' {
   interface Commands<ReturnType> {
@@ -116,6 +118,17 @@ export const IndentExtension = Extension.create({
 });
 
 export const DriveImageExtension = Image.extend({
+  addOptions() {
+    const parentOpts = this.parent?.();
+    return {
+      inline: parentOpts?.inline ?? false,
+      allowBase64: parentOpts?.allowBase64 ?? true,
+      HTMLAttributes: parentOpts?.HTMLAttributes ?? {},
+      resize: false as const,
+      getToken: undefined as (() => string) | undefined,
+    };
+  },
+
   addAttributes() {
     return {
       ...this.parent?.(),
@@ -127,7 +140,23 @@ export const DriveImageExtension = Image.extend({
             ? { 'data-drive-file-id': attrs['data-drive-file-id'] }
             : {},
       },
+      width: {
+        default: null,
+        parseHTML: (el) =>
+          el.style.width || el.getAttribute('width') || null,
+        renderHTML: (attrs) =>
+          attrs.width
+            ? {
+                width: attrs.width,
+                style: `width: ${attrs.width}; height: auto;`,
+              }
+            : {},
+      },
     };
+  },
+
+  addNodeView() {
+    return ReactNodeViewRenderer(ResizableImageView);
   },
 });
 
