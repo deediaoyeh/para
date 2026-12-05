@@ -80,16 +80,23 @@ const BUCKET_ICONS: Record<ParaBucket, typeof Inbox> = {
   archives: Archive,
 };
 
+const IS_LOCAL_HOST =
+  window.location.hostname === 'localhost' ||
+  window.location.hostname === '127.0.0.1' ||
+  window.location.hostname === '::1';
+
 export function App() {
   const [token, setToken] = useState<string | null>(() => getStoredToken());
   const [authError, setAuthError] = useState<string | null>(null);
   const [isLoggingIn, setIsLoggingIn] = useState(false);
 
-  // 雙重驗證安全閘門狀態（PBKDF2-600k + TOTP 2FA）
+  // 雙重驗證安全閘門狀態（本機 localhost 免 2FA，公開雲端啟用 PBKDF2-600k + TOTP 2FA）
   const [securityLoading, setSecurityLoading] = useState(false);
   const [securityConfig, setSecurityConfig] = useState<ParaSecurityConfig | null>(null);
   const [securityFileId, setSecurityFileId] = useState<string | undefined>(undefined);
-  const [isUnlocked, setIsUnlocked] = useState<boolean>(() => isSecuritySessionValid());
+  const [isUnlocked, setIsUnlocked] = useState<boolean>(
+    () => IS_LOCAL_HOST || isSecuritySessionValid()
+  );
   const [isResettingSecurity, setIsResettingSecurity] = useState(false);
 
   const [folderMap, setFolderMap] = useState<ParaFolderMap | null>(null);
@@ -244,9 +251,14 @@ export function App() {
     [handleApiError]
   );
 
-  // 登入 Google 後先檢查雲端硬碟安全設定檔 (_security.json)
+  // 登入 Google 後先檢查雲端硬碟安全設定檔 (_security.json)；本機 localhost 直接解鎖免輸 2FA
   useEffect(() => {
     if (!token) return;
+    if (IS_LOCAL_HOST) {
+      setSecurityLoading(false);
+      setIsUnlocked(true);
+      return;
+    }
     let cancelled = false;
     setSecurityLoading(true);
     (async () => {
@@ -276,16 +288,19 @@ export function App() {
     };
   }, [token, handleApiError]);
 
-  // 通過雙重驗證後才載入所有筆記與工作空間資料
+  // 通過雙重驗證（或本機 localhost 模式）後才載入所有筆記與工作空間資料
   useEffect(() => {
-    if (token && isUnlocked && securityConfig && !isResettingSecurity) {
+    if (
+      token &&
+      (IS_LOCAL_HOST || (isUnlocked && securityConfig && !isResettingSecurity))
+    ) {
       void loadWorkspace(token);
     }
   }, [token, isUnlocked, securityConfig, isResettingSecurity, loadWorkspace]);
 
-  // 每分鐘檢查 2 小時工作階段憑證是否過期，到期自動重新上鎖
+  // 每分鐘檢查 2 小時工作階段憑證是否過期，到期自動重新上鎖（僅公開雲端環境）
   useEffect(() => {
-    if (!token || !isUnlocked) return;
+    if (IS_LOCAL_HOST || !token || !isUnlocked) return;
     const id = window.setInterval(() => {
       if (!isSecuritySessionValid()) {
         setIsUnlocked(false);
@@ -1005,7 +1020,7 @@ export function App() {
     );
   }
 
-  if (securityLoading) {
+  if (!IS_LOCAL_HOST && securityLoading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-stone-100 text-xs text-stone-500">
         正在驗證雲端安全閘門狀態...
@@ -1013,7 +1028,7 @@ export function App() {
     );
   }
 
-  if (!securityConfig || isResettingSecurity) {
+  if (!IS_LOCAL_HOST && (!securityConfig || isResettingSecurity)) {
     return (
       <SecurityGate
         mode="setup"
@@ -1031,7 +1046,7 @@ export function App() {
     );
   }
 
-  if (!isUnlocked) {
+  if (!IS_LOCAL_HOST && !isUnlocked) {
     return (
       <SecurityGate
         mode="unlock"
@@ -1268,24 +1283,26 @@ export function App() {
           </div>
 
           <div className="p-2.5 border-t border-stone-200/80 space-y-1">
-            <div className="flex items-center justify-between">
-              <button
-                onClick={handleLockWorkspace}
-                className="flex items-center gap-1.5 text-xs text-amber-800 hover:bg-amber-50 px-2 py-1 rounded cursor-pointer font-medium"
-                title="立即鎖定工作空間（下次需重新輸入主密碼與 6 位數驗證碼）"
-              >
-                <Lock className="w-3.5 h-3.5" />
-                立即鎖定
-              </button>
-              <button
-                onClick={() => setIsResettingSecurity(true)}
-                className="flex items-center gap-1 text-[11px] text-stone-500 hover:text-stone-800 px-1.5 py-1 rounded cursor-pointer"
-                title="重設主管理密碼與重新綁定 2FA QR Code"
-              >
-                <ShieldCheck className="w-3.5 h-3.5" />
-                重設 2FA
-              </button>
-            </div>
+            {!IS_LOCAL_HOST && (
+              <div className="flex items-center justify-between">
+                <button
+                  onClick={handleLockWorkspace}
+                  className="flex items-center gap-1.5 text-xs text-amber-800 hover:bg-amber-50 px-2 py-1 rounded cursor-pointer font-medium"
+                  title="立即鎖定工作空間（下次需重新輸入主密碼與 6 位數驗證碼）"
+                >
+                  <Lock className="w-3.5 h-3.5" />
+                  立即鎖定
+                </button>
+                <button
+                  onClick={() => setIsResettingSecurity(true)}
+                  className="flex items-center gap-1 text-[11px] text-stone-500 hover:text-stone-800 px-1.5 py-1 rounded cursor-pointer"
+                  title="重設主管理密碼與重新綁定 2FA QR Code"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  重設 2FA
+                </button>
+              </div>
+            )}
             <div className="flex items-center justify-between">
               <button
                 onClick={handleLogout}
