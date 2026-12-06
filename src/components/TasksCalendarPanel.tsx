@@ -231,7 +231,19 @@ export function TasksCalendarPanel({
     return () => {
       cancelled = true;
     };
-  }, [token, selectedListId, syncTick]);
+  }, [token, selectedListId, syncTick, meta.taskListId]);
+
+  // 確保當 tasks 或 meta.taskListId 異動時即時同步給單一專案甘特圖
+  useEffect(() => {
+    if (!selectedListId) return;
+    if (meta.taskListId === selectedListId) {
+      onTasksLoaded?.(tasks);
+      if (onTasksProgressChange && tasks.length > 0) {
+        const doneCount = tasks.filter((t) => t.status === 'completed').length;
+        onTasksProgressChange(doneCount, tasks.length);
+      }
+    }
+  }, [tasks, selectedListId, meta.taskListId]);
 
   const handleBindProjectList = async () => {
     if (!activeFile) return;

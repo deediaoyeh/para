@@ -298,6 +298,32 @@ export function App() {
     }
   }, [token, isUnlocked, securityConfig, isResettingSecurity, loadWorkspace]);
 
+  // 確保單一專案甘特圖隨時擁有最新的 Google Tasks 任務清單（即使右側面板收合或剛切換分頁）
+  useEffect(() => {
+    if (
+      !token ||
+      !activeFile ||
+      activeFile.bucket !== 'projects' ||
+      !noteMeta.taskListId
+    ) {
+      return;
+    }
+    let cancelled = false;
+    tasksApi
+      .listTasks(token, noteMeta.taskListId)
+      .then((items) => {
+        if (!cancelled) {
+          setActiveProjectTasks(items);
+        }
+      })
+      .catch(() => {
+        // 由 TasksCalendarPanel 統一處理授權錯誤提示
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [token, activeFile?.id, activeFile?.bucket, noteMeta.taskListId, singleProjectTab, syncTick]);
+
   // 每分鐘檢查 2 小時工作階段憑證是否過期，到期自動重新上鎖（僅公開雲端環境）
   useEffect(() => {
     if (IS_LOCAL_HOST || !token || !isUnlocked) return;
