@@ -431,7 +431,7 @@ export function TasksCalendarPanel({
   };
 
   return (
-    <aside className="w-80 border-l border-stone-200 bg-white flex flex-col h-full shrink-0">
+    <aside className="w-full lg:w-80 border-l border-stone-200 bg-white flex flex-col h-full shrink-0">
       {/* Tasks Section */}
       <div className="p-4 border-b border-stone-200 flex-1 flex flex-col min-h-[180px]">
         <div className="flex items-center justify-between mb-3">

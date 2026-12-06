@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Archive,
+  ArrowLeft,
   BarChart3,
   BookOpen,
   ChevronDown,
@@ -14,8 +15,10 @@ import {
   FolderKanban,
   Inbox,
   Kanban,
+  ListTodo,
   Lock,
   LogOut,
+  Menu,
   PanelRightClose,
   PanelRightOpen,
   Plus,
@@ -23,6 +26,7 @@ import {
   RotateCw,
   Search,
   ShieldCheck,
+  X,
 } from 'lucide-react';
 import {
   PARA_BUCKETS,
@@ -123,7 +127,12 @@ export function App() {
 
   const [isQuickOpen, setIsQuickOpen] = useState(false);
   const [isDocsImportOpen, setIsDocsImportOpen] = useState(false);
-  const [showRightPanel, setShowRightPanel] = useState(true);
+  const [showRightPanel, setShowRightPanel] = useState(
+    () => window.innerWidth >= 1024
+  );
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [mobileRightOpen, setMobileRightOpen] = useState(false);
+  const [mobilePane, setMobilePane] = useState<'list' | 'editor'>('list');
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
 
   const [autoSyncEnabled, setAutoSyncEnabled] = useState<boolean>(() => {
@@ -392,6 +401,8 @@ export function App() {
     setSingleProjectTab('editor');
     setActiveProjectTasks([]);
     setIsDirty(false);
+    setMobilePane('editor');
+    setMobileNavOpen(false);
 
     if (!file.isMarkdown && !file.isHtml) {
       setNoteMeta({});
@@ -680,6 +691,8 @@ export function App() {
       setNoteMeta(initialMeta);
       setNoteBody(initialHtml);
       setIsDirty(false);
+      setMobilePane('editor');
+      setMobileNavOpen(false);
     } catch (err) {
       handleApiError(err);
     }
@@ -1104,7 +1117,7 @@ export function App() {
   );
 
   return (
-    <div className="h-screen w-screen flex flex-col bg-stone-50 overflow-hidden">
+    <div className="h-dvh w-screen flex flex-col bg-stone-50 overflow-hidden">
       {/* Top Status Banner if error */}
       {statusBanner && (
         <div className="bg-amber-50 border-b border-amber-200 px-4 py-1.5 text-xs text-amber-900 flex items-center justify-between">
@@ -1118,25 +1131,109 @@ export function App() {
         </div>
       )}
 
-      <div className="flex-1 flex min-h-0">
+      {/* 手機 / 平板頂部導覽列 (< lg) */}
+      <header className="lg:hidden px-3 py-2 bg-white border-b border-stone-200 flex items-center justify-between gap-2 shrink-0">
+        <div className="flex items-center gap-2 min-w-0">
+          <button
+            type="button"
+            onClick={() => setMobileNavOpen(true)}
+            className="p-1.5 rounded-lg bg-stone-100 text-stone-700 hover:bg-stone-200 cursor-pointer shrink-0"
+            title="開啟分類選單"
+          >
+            <Menu className="w-4 h-4" />
+          </button>
+          {mainView === 'notes' &&
+          mobilePane === 'editor' &&
+          !(activeBucket === 'projects' && projectViewMode !== 'notes') ? (
+            <button
+              type="button"
+              onClick={() => setMobilePane('list')}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium bg-stone-100 text-stone-700 hover:bg-stone-200 md:hidden cursor-pointer shrink-0"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              列表
+            </button>
+          ) : null}
+          <span className="font-bold text-sm text-stone-900 truncate">
+            {mainView === 'review'
+              ? '週 / 月覆盤'
+              : PARA_BUCKETS.find((b) => b.key === activeBucket)?.label ??
+                'PARA 工作空間'}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setIsQuickOpen(true)}
+            className="p-1.5 rounded-lg border border-stone-200 text-stone-600 hover:bg-stone-100 cursor-pointer"
+            title="快速擷取 / 搜尋"
+          >
+            <Search className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleManualSync()}
+            disabled={isSyncingDrive || isSaving}
+            className="p-1.5 rounded-lg border border-stone-200 text-stone-600 hover:bg-stone-100 cursor-pointer"
+            title="立即同步"
+          >
+            <RefreshCw
+              className={`w-4 h-4 ${isSyncingDrive ? 'animate-spin text-amber-700' : ''}`}
+            />
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileRightOpen(true)}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-xs font-medium cursor-pointer"
+            title="開啟任務、附件與行事曆"
+          >
+            <ListTodo className="w-3.5 h-3.5" />
+            <span>任務與附件</span>
+          </button>
+        </div>
+      </header>
+
+      <div className="flex-1 flex min-h-0 relative">
+        {/* 手機 / 平板左側抽屜遮罩 */}
+        {mobileNavOpen && (
+          <div
+            className="fixed inset-0 z-30 bg-stone-900/40 lg:hidden"
+            onClick={() => setMobileNavOpen(false)}
+          />
+        )}
+
         {/* Left Navigation Sidebar */}
-        <nav className="w-56 bg-stone-100/80 border-r border-stone-200 flex flex-col shrink-0">
+        <nav
+          className={`fixed inset-y-0 left-0 z-40 w-64 bg-stone-100 border-r border-stone-200 flex flex-col shrink-0 transition-transform duration-200 lg:static lg:w-56 lg:translate-x-0 lg:bg-stone-100/80 ${
+            mobileNavOpen ? 'translate-x-0 shadow-xl' : '-translate-x-full'
+          }`}
+        >
           <div className="p-3.5 border-b border-stone-200/80 space-y-2">
             <div className="flex items-center justify-between">
               <span className="font-bold text-sm text-stone-900 tracking-tight">
                 PARA 工作空間
               </span>
-              <button
-                onClick={() => void handleManualSync()}
-                disabled={isSyncingDrive || isSaving}
-                className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium bg-white border border-stone-200 hover:border-amber-500 text-stone-700 rounded-md disabled:opacity-50 cursor-pointer"
-                title="立即與 Google 雲端雙向同步（上傳變更並拉取最新版本）"
-              >
-                <RefreshCw
-                  className={`w-3 h-3 ${isSyncingDrive ? 'animate-spin text-amber-700' : ''}`}
-                />
-                {isSyncingDrive ? '同步中' : '手動同步'}
-              </button>
+              <div className="flex items-center gap-1">
+                <button
+                  onClick={() => void handleManualSync()}
+                  disabled={isSyncingDrive || isSaving}
+                  className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium bg-white border border-stone-200 hover:border-amber-500 text-stone-700 rounded-md disabled:opacity-50 cursor-pointer"
+                  title="立即與 Google 雲端雙向同步（上傳變更並拉取最新版本）"
+                >
+                  <RefreshCw
+                    className={`w-3 h-3 ${isSyncingDrive ? 'animate-spin text-amber-700' : ''}`}
+                  />
+                  {isSyncingDrive ? '同步中' : '手動同步'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMobileNavOpen(false)}
+                  className="lg:hidden p-1 text-stone-400 hover:text-stone-700 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
 
             <div className="flex items-center justify-between text-[11px] text-stone-500">
@@ -1191,6 +1288,8 @@ export function App() {
                 onClick={() => {
                   setMainView('notes');
                   setActiveBucket('inbox');
+                  setMobilePane('list');
+                  setMobileNavOpen(false);
                 }}
                 className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
                   mainView === 'notes' && activeBucket === 'inbox'
@@ -1233,6 +1332,8 @@ export function App() {
                       setMainView('notes');
                       setActiveBucket(b.key);
                       if (b.key !== 'resources') setSelectedResourceTag('');
+                      setMobilePane('list');
+                      setMobileNavOpen(false);
                     }}
                     className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
                       isSelected
@@ -1256,7 +1357,10 @@ export function App() {
               })}
 
               <button
-                onClick={() => setMainView('review')}
+                onClick={() => {
+                  setMainView('review');
+                  setMobileNavOpen(false);
+                }}
                 className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
                   mainView === 'review'
                     ? 'bg-amber-700 text-white'
@@ -1289,6 +1393,8 @@ export function App() {
                   onClick={() => {
                     setMainView('notes');
                     setActiveBucket('archives');
+                    setMobilePane('list');
+                    setMobileNavOpen(false);
                   }}
                   className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
                     mainView === 'notes' && activeBucket === 'archives'
@@ -1436,7 +1542,13 @@ export function App() {
         ) : (
           <>
             {/* Middle File List Column */}
-            <section className="w-64 border-r border-stone-200 bg-white flex flex-col shrink-0">
+            <section
+              className={`border-r border-stone-200 bg-white flex-col shrink-0 ${
+                mobilePane === 'list'
+                  ? 'flex w-full md:w-64'
+                  : 'hidden md:flex md:w-64'
+              }`}
+            >
               <div className="px-3.5 py-3 border-b border-stone-200 flex items-center justify-between">
                 <div>
                   <h2 className="text-xs font-bold text-stone-800 uppercase tracking-wider">
@@ -1664,7 +1776,11 @@ export function App() {
             </section>
 
             {/* Main Editor / Single Project Gantt */}
-            <div className="flex-1 flex flex-col min-w-0 h-full">
+            <div
+              className={`flex-1 flex-col min-w-0 h-full ${
+                mobilePane === 'editor' ? 'flex' : 'hidden md:flex'
+              }`}
+            >
               {activeFile?.bucket === 'projects' && (
                 <div className="px-4 py-1.5 bg-stone-50 border-b border-stone-200 flex items-center gap-1.5">
                   <button
@@ -1766,24 +1882,43 @@ export function App() {
           </>
         )}
 
-        {/* Right Tasks & Calendar Panel */}
-        {showRightPanel && (
-          <TasksCalendarPanel
-            token={token}
-            syncTick={syncTick}
-            activeFile={activeFile}
-            meta={noteMeta}
-            noteBody={noteBody}
-            allFiles={files}
-            metaMap={metaMap}
-            onOpenFile={(f) => void openFile(f)}
-            onDeleteDriveAsset={handleDeleteDriveAssetFromSidebar}
-            onMoveDriveAsset={handleMoveDriveAssetToNote}
-            onUpdateMeta={handleUpdateMetaAndSave}
-            onTasksProgressChange={handleTasksProgressChange}
-            onTasksLoaded={setActiveProjectTasks}
-            onAuthError={handleApiError}
+        {/* 手機 / 平板右側抽屜遮罩 */}
+        {mobileRightOpen && (
+          <div
+            className="fixed inset-0 z-30 bg-stone-900/40 lg:hidden"
+            onClick={() => setMobileRightOpen(false)}
           />
+        )}
+
+        {/* Right Tasks & Calendar Panel */}
+        {(showRightPanel || mobileRightOpen) && (
+          <div
+            className={
+              mobileRightOpen
+                ? 'fixed inset-y-0 right-0 z-40 w-[88vw] max-w-sm shadow-xl lg:static lg:w-80 lg:shadow-none flex'
+                : 'hidden lg:flex'
+            }
+          >
+            <TasksCalendarPanel
+              token={token}
+              syncTick={syncTick}
+              activeFile={activeFile}
+              meta={noteMeta}
+              noteBody={noteBody}
+              allFiles={files}
+              metaMap={metaMap}
+              onOpenFile={(f) => {
+                setMobileRightOpen(false);
+                void openFile(f);
+              }}
+              onDeleteDriveAsset={handleDeleteDriveAssetFromSidebar}
+              onMoveDriveAsset={handleMoveDriveAssetToNote}
+              onUpdateMeta={handleUpdateMetaAndSave}
+              onTasksProgressChange={handleTasksProgressChange}
+              onTasksLoaded={setActiveProjectTasks}
+              onAuthError={handleApiError}
+            />
+          </div>
         )}
       </div>
 

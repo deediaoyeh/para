@@ -36,7 +36,6 @@ const SCALE_PX: Record<ScaleMode, number> = {
 
 const ROW_HEIGHT = 42;
 const SUB_HEADER_HEIGHT = 27;
-const LEFT_WIDTH = 240;
 
 function parseDate(str?: string): Date | null {
   if (!str) return null;
@@ -453,10 +452,7 @@ export function SingleProjectGantt({
       {/* Main Split Timeline */}
       <div className="flex-1 flex min-h-0 overflow-hidden">
         {/* Left Labels Column */}
-        <div
-          className="border-r border-stone-200 bg-white shrink-0 flex flex-col"
-          style={{ width: LEFT_WIDTH }}
-        >
+        <div className="w-36 sm:w-60 border-r border-stone-200 bg-white shrink-0 flex flex-col">
           <div className="h-10 border-b border-stone-200 px-3 flex items-center text-[11px] font-semibold text-stone-500 bg-stone-50">
             專案 / 里程碑 / 任務項目
           </div>
