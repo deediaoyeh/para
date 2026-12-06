@@ -19,6 +19,7 @@ import {
   Archive,
   Bold,
   BookOpen,
+  BookOpenCheck,
   Check,
   CheckSquare,
   Code,
@@ -156,6 +157,10 @@ export function HtmlInboxEditor({
   const dragCounterRef = useRef(0);
 
   const [showSource, setShowSource] = useState(false);
+  const [isReadingMode, setIsReadingMode] = useState(
+    () => window.innerWidth < 1024
+  );
+  const [showMobileMeta, setShowMobileMeta] = useState(false);
   const [uploadingLabel, setUploadingLabel] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [showResourcePicker, setShowResourcePicker] = useState(false);
@@ -215,7 +220,7 @@ export function HtmlInboxEditor({
     },
     editorProps: {
       attributes: {
-        class: 'p-6 min-h-full text-sm focus:outline-none',
+        class: 'px-4 py-5 sm:p-6 min-h-full focus:outline-none',
       },
       handleClick: (_view, _pos, event) => {
         const target = event.target as HTMLElement | null;
@@ -256,6 +261,12 @@ export function HtmlInboxEditor({
       }
     }
   }, [editor, token]);
+
+  // 切換閱讀 / 編輯模式時同步 TipTap editable 狀態（閱讀模式下手機不會誤觸鍵盤）
+  useEffect(() => {
+    if (!editor) return;
+    editor.setEditable(!isReadingMode && !showSource);
+  }, [editor, isReadingMode, showSource]);
 
   // 切換筆記或由原始碼切回視覺化編輯時同步內容
   useEffect(() => {
@@ -566,7 +577,7 @@ export function HtmlInboxEditor({
       />
 
       {/* Top Metadata & Action Bar */}
-      <div className="px-5 py-3 border-b border-stone-200 flex flex-wrap items-center justify-between gap-3">
+      <div className="px-4 sm:px-5 py-2.5 sm:py-3 border-b border-stone-200 flex flex-wrap items-center justify-between gap-2.5">
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             {isEditingTitle ? (
@@ -610,111 +621,160 @@ export function HtmlInboxEditor({
                 <h2 className="text-base font-bold text-stone-900 truncate">
                   {stripFileExtension(file.name)}
                 </h2>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTitleDraft(stripFileExtension(file.name));
-                    setIsEditingTitle(true);
-                  }}
-                  className="p-1 text-stone-400 hover:text-amber-700 rounded hover:bg-stone-100 cursor-pointer shrink-0"
-                  title="編輯標題"
-                >
-                  <Pencil className="w-3.5 h-3.5" />
-                </button>
+                {!isReadingMode && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTitleDraft(stripFileExtension(file.name));
+                      setIsEditingTitle(true);
+                    }}
+                    className="p-1 text-stone-400 hover:text-amber-700 rounded hover:bg-stone-100 cursor-pointer shrink-0"
+                    title="編輯標題"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </>
             )}
-            <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-medium shrink-0">
+            <span className="hidden sm:inline text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-medium shrink-0">
               HTML 富文本
             </span>
           </div>
-          <NoteMetaHeader
-            file={file}
-            meta={meta}
-            allFiles={allFiles}
-            metaMap={metaMap}
-            onChangeMeta={onChangeMeta}
-            onMoveBucket={onMoveBucket}
-            onAttachToParent={onAttachToParent}
-            onCreateChildNote={onCreateChildNote}
-            onOpenFile={onOpenFile}
-            onCreateProjectFromArea={onCreateProjectFromArea}
-          />
+
+          {(!isReadingMode || showMobileMeta) && (
+            <NoteMetaHeader
+              file={file}
+              meta={meta}
+              allFiles={allFiles}
+              metaMap={metaMap}
+              onChangeMeta={onChangeMeta}
+              onMoveBucket={onMoveBucket}
+              onAttachToParent={onAttachToParent}
+              onCreateChildNote={onCreateChildNote}
+              onOpenFile={onOpenFile}
+              onCreateProjectFromArea={onCreateProjectFromArea}
+            />
+          )}
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
-          <div className="flex items-center gap-1 border border-stone-200 rounded-lg px-2 py-1 bg-stone-50">
-            <FolderInput className="w-3.5 h-3.5 text-stone-500" />
-            <select
-              value={file.bucket}
-              onChange={(e) => void onMoveBucket(e.target.value as ParaBucket)}
-              className="text-xs bg-transparent text-stone-700 focus:outline-none cursor-pointer"
-              title="移動至其他 PARA 分類"
-            >
-              {PARA_BUCKETS.map((b) => (
-                <option key={b.key} value={b.key}>
-                  {b.label}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {file.bucket !== 'archives' && (
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
+          {isReadingMode && (
             <button
-              onClick={() => void onMoveBucket('archives')}
-              className="p-1.5 border border-stone-200 rounded-lg text-stone-600 hover:bg-stone-100 cursor-pointer"
-              title="一鍵移至封存區"
+              type="button"
+              onClick={() => setShowMobileMeta((prev) => !prev)}
+              className="px-2 py-1 border border-stone-200 rounded-lg text-xs text-stone-600 hover:bg-stone-100 cursor-pointer"
             >
-              <Archive className="w-3.5 h-3.5" />
+              {showMobileMeta ? '收合屬性' : '屬性/分流'}
             </button>
           )}
 
           <button
-            onClick={() => setShowSource((prev) => !prev)}
-            className={`flex items-center gap-1 px-2.5 py-1.5 border rounded-lg text-xs cursor-pointer ${
-              showSource
-                ? 'bg-stone-900 text-white border-stone-900'
+            type="button"
+            onClick={() => setIsReadingMode((prev) => !prev)}
+            className={`inline-flex items-center gap-1 px-2.5 py-1.5 border rounded-lg text-xs font-medium cursor-pointer ${
+              isReadingMode
+                ? 'bg-amber-600 text-white border-amber-600 hover:bg-amber-700'
                 : 'bg-white text-stone-700 border-stone-200 hover:bg-stone-50'
             }`}
-            title="切換視覺化編輯與 HTML 原始碼"
+            title={isReadingMode ? '切換為編輯模式' : '切換為純淨閱讀模式'}
           >
-            {showSource ? (
+            {isReadingMode ? (
               <>
-                <Eye className="w-3.5 h-3.5" />
-                視覺化編輯
+                <Pencil className="w-3.5 h-3.5" />
+                編輯筆記
               </>
             ) : (
               <>
-                <Code2 className="w-3.5 h-3.5" />
-                HTML 原始碼
+                <BookOpenCheck className="w-3.5 h-3.5 text-amber-700" />
+                閱讀模式
               </>
             )}
           </button>
 
-          <button
-            onClick={() => void onSave()}
-            disabled={!isDirty || isSaving}
-            className={`flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
-              isDirty
-                ? 'bg-amber-600 hover:bg-amber-700 text-white'
-                : 'bg-stone-100 text-stone-400'
-            }`}
-          >
-            <Save className="w-3.5 h-3.5" />
-            {isSaving ? '儲存中...' : isDirty ? '儲存 (⌘S)' : '已同步'}
-          </button>
+          {!isReadingMode && (
+            <>
+              <div className="flex items-center gap-1 border border-stone-200 rounded-lg px-2 py-1 bg-stone-50">
+                <FolderInput className="w-3.5 h-3.5 text-stone-500" />
+                <select
+                  value={file.bucket}
+                  onChange={(e) =>
+                    void onMoveBucket(e.target.value as ParaBucket)
+                  }
+                  className="text-xs bg-transparent text-stone-700 focus:outline-none cursor-pointer"
+                  title="移動至其他 PARA 分類"
+                >
+                  {PARA_BUCKETS.map((b) => (
+                    <option key={b.key} value={b.key}>
+                      {b.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
-          <button
-            onClick={() => void onTrash()}
-            className="p-1.5 text-stone-400 hover:text-red-600 rounded-lg hover:bg-red-50 cursor-pointer"
-            title="移至雲端硬碟垃圾桶"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-          </button>
+              {file.bucket !== 'archives' && (
+                <button
+                  onClick={() => void onMoveBucket('archives')}
+                  className="p-1.5 border border-stone-200 rounded-lg text-stone-600 hover:bg-stone-100 cursor-pointer"
+                  title="一鍵移至封存區"
+                >
+                  <Archive className="w-3.5 h-3.5" />
+                </button>
+              )}
+
+              <button
+                onClick={() => setShowSource((prev) => !prev)}
+                className={`hidden sm:flex items-center gap-1 px-2.5 py-1.5 border rounded-lg text-xs cursor-pointer ${
+                  showSource
+                    ? 'bg-stone-900 text-white border-stone-900'
+                    : 'bg-white text-stone-700 border-stone-200 hover:bg-stone-50'
+                }`}
+                title="切換視覺化編輯與 HTML 原始碼"
+              >
+                {showSource ? (
+                  <>
+                    <Eye className="w-3.5 h-3.5" />
+                    視覺化編輯
+                  </>
+                ) : (
+                  <>
+                    <Code2 className="w-3.5 h-3.5" />
+                    HTML 原始碼
+                  </>
+                )}
+              </button>
+            </>
+          )}
+
+          {(isDirty || !isReadingMode) && (
+            <button
+              onClick={() => void onSave()}
+              disabled={!isDirty || isSaving}
+              className={`flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                isDirty
+                  ? 'bg-amber-600 hover:bg-amber-700 text-white'
+                  : 'bg-stone-100 text-stone-400'
+              }`}
+            >
+              <Save className="w-3.5 h-3.5" />
+              {isSaving ? '儲存中...' : isDirty ? '儲存' : '已同步'}
+            </button>
+          )}
+
+          {!isReadingMode && (
+            <button
+              onClick={() => void onTrash()}
+              className="p-1.5 text-stone-400 hover:text-red-600 rounded-lg hover:bg-red-50 cursor-pointer"
+              title="移至雲端硬碟垃圾桶"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Full HTML Rich Editor Toolbar */}
-      <div className="px-4 py-2 border-b border-stone-200 bg-stone-50/80 flex flex-wrap items-center gap-1">
+      {/* Full HTML Rich Editor Toolbar (hidden in Reading Mode for maximum mobile screen space) */}
+      {!isReadingMode && (
+        <div className="px-3 sm:px-4 py-2 border-b border-stone-200 bg-stone-50/80 flex flex-wrap items-center gap-1">
         {!showSource && editor && (
           <>
             {/* Undo / Redo */}
@@ -1129,6 +1189,7 @@ export function HtmlInboxEditor({
           </span>
         )}
       </div>
+      )}
 
       {/* Main Editable Area */}
       <div

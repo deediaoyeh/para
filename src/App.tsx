@@ -1148,7 +1148,7 @@ export function App() {
             <button
               type="button"
               onClick={() => setMobilePane('list')}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium bg-stone-100 text-stone-700 hover:bg-stone-200 md:hidden cursor-pointer shrink-0"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium bg-stone-100 text-stone-700 hover:bg-stone-200 lg:hidden cursor-pointer shrink-0"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               列表
@@ -1545,8 +1545,8 @@ export function App() {
             <section
               className={`border-r border-stone-200 bg-white flex-col shrink-0 ${
                 mobilePane === 'list'
-                  ? 'flex w-full md:w-64'
-                  : 'hidden md:flex md:w-64'
+                  ? 'flex w-full lg:w-64'
+                  : 'hidden lg:flex lg:w-64'
               }`}
             >
               <div className="px-3.5 py-3 border-b border-stone-200 flex items-center justify-between">
@@ -1778,7 +1778,7 @@ export function App() {
             {/* Main Editor / Single Project Gantt */}
             <div
               className={`flex-1 flex-col min-w-0 h-full ${
-                mobilePane === 'editor' ? 'flex' : 'hidden md:flex'
+                mobilePane === 'editor' ? 'flex' : 'hidden lg:flex'
               }`}
             >
               {activeFile?.bucket === 'projects' && (

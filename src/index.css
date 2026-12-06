@@ -65,8 +65,19 @@
 .ProseMirror {
   outline: none;
   min-height: 100%;
-  line-height: 1.75;
+  line-height: 1.82;
+  font-size: 1rem;
   color: #1c1917;
+  max-width: 48rem;
+  margin-left: auto;
+  margin-right: auto;
+  word-break: break-word;
+}
+@media (max-width: 1023px) {
+  .ProseMirror {
+    font-size: 1rem;
+    line-height: 1.85;
+  }
 }
 .ProseMirror > * + * {
   margin-top: 0.45em;

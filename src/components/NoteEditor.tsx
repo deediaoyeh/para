@@ -70,7 +70,9 @@ export function NoteEditor({
   onOpenFile,
   onCreateProjectFromArea,
 }: NoteEditorProps) {
-  const [viewMode, setViewMode] = useState<ViewMode>('split');
+  const [viewMode, setViewMode] = useState<ViewMode>(() =>
+    window.innerWidth < 1024 ? 'preview' : 'split'
+  );
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState('');
 
