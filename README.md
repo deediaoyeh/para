@@ -2,7 +2,7 @@
 
 結合 **Google 雲端硬碟（筆記儲存）**、**Google 待辦清單（Tasks）** 與 **Google 行事曆（Calendar）** 的純靜態個人 PARA 知識與任務管理系統。
 
-- **線上存取**：https://deediaoyeh.github.io/para-workspace/
+- **線上存取**：https://deediao.tw/para/
 - **隱私架構**：純前端無後端伺服器，所有資料直接讀寫你的 Google 雲端硬碟 `PARA_System/` 目錄。
 
 ## 核心架構
