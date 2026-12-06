@@ -54,6 +54,7 @@ import {
   Underline as UnderlineIcon,
   Undo2,
   X,
+  Youtube,
 } from 'lucide-react';
 import {
   PARA_BUCKETS,
@@ -71,6 +72,8 @@ import {
   DriveImageExtension,
   IndentExtension,
   ParaLinkExtension,
+  YoutubeEmbedExtension,
+  extractYouTubeVideoId,
 } from '../utils/tiptapIndent';
 import { NoteMetaHeader } from './NoteMetaHeader';
 
@@ -200,6 +203,7 @@ export function HtmlInboxEditor({
       DriveImageExtension.configure({
         getToken: () => tokenRef.current,
       } as Record<string, unknown>),
+      YoutubeEmbedExtension,
       ParaLinkExtension.configure({
         openOnClick: false,
       }),
@@ -299,6 +303,32 @@ export function HtmlInboxEditor({
       return;
     }
     editor.chain().focus().setLink({ href: url.trim() }).run();
+  };
+
+  const handleInsertYouTube = () => {
+    const url = window.prompt(
+      '請貼上 YouTube 影片網址（支援一般連結、youtu.be 短網址與 Shorts）：'
+    );
+    if (!url) return;
+    const videoId = extractYouTubeVideoId(url);
+    if (!videoId) {
+      window.alert('無法辨識此網址為有效的 YouTube 影片連結，請確認網址格式。');
+      return;
+    }
+    if (showSource) {
+      onChangeHtml(
+        `${html}\n<div data-youtube-video="${videoId}" data-width="100%"></div>`
+      );
+    } else if (editor) {
+      editor
+        .chain()
+        .focus()
+        .insertContent({
+          type: 'youtubeEmbed',
+          attrs: { videoId, width: '100%' },
+        })
+        .run();
+    }
   };
 
   const handleInsertResourceRef = (resFile: ParaDriveFile) => {
@@ -437,6 +467,22 @@ export function HtmlInboxEditor({
     if (pastedFiles.length > 0) {
       e.preventDefault();
       await uploadAndInsertFiles(pastedFiles);
+      return;
+    }
+    if (!showSource && editor && !editor.isActive('codeBlock')) {
+      const text = e.clipboardData.getData('text/plain')?.trim();
+      const videoId = text ? extractYouTubeVideoId(text) : null;
+      if (videoId && editor.state.selection.empty) {
+        e.preventDefault();
+        editor
+          .chain()
+          .focus()
+          .insertContent({
+            type: 'youtubeEmbed',
+            attrs: { videoId, width: '100%' },
+          })
+          .run();
+      }
     }
   };
 
@@ -984,6 +1030,16 @@ export function HtmlInboxEditor({
         >
           <Film className="w-3.5 h-3.5 text-amber-700" />
           影片
+        </button>
+
+        <button
+          type="button"
+          onClick={handleInsertYouTube}
+          className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium bg-white border border-stone-200 hover:border-red-400 text-stone-700 cursor-pointer"
+          title="貼上 YouTube 連結並嵌入播放器"
+        >
+          <Youtube className="w-3.5 h-3.5 text-red-600" />
+          YouTube
         </button>
 
         <button

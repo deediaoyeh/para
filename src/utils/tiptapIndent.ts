@@ -1,8 +1,9 @@
-import { Extension } from '@tiptap/core';
+import { Extension, Node, mergeAttributes } from '@tiptap/core';
 import Image from '@tiptap/extension-image';
 import Link from '@tiptap/extension-link';
 import { ReactNodeViewRenderer } from '@tiptap/react';
 import { ResizableImageView } from '../components/ResizableImageView';
+import { YoutubeEmbedView } from '../components/YoutubeEmbedView';
 
 declare module '@tiptap/core' {
   interface Commands<ReturnType> {
@@ -180,5 +181,97 @@ export const ParaLinkExtension = Link.extend({
         renderHTML: (attrs) => (attrs.class ? { class: attrs.class } : {}),
       },
     };
+  },
+});
+
+export function extractYouTubeVideoId(url: string): string | null {
+  const trimmed = url.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    const host = parsed.hostname.replace(/^www\./, '').toLowerCase();
+    if (host === 'youtu.be') {
+      const id = parsed.pathname.split('/').filter(Boolean)[0];
+      return id && /^[a-zA-Z0-9_-]{6,20}$/.test(id) ? id : null;
+    }
+    if (host === 'youtube.com' || host === 'm.youtube.com' || host === 'youtube-nocookie.com') {
+      if (parsed.pathname === '/watch') {
+        const v = parsed.searchParams.get('v');
+        return v && /^[a-zA-Z0-9_-]{6,20}$/.test(v) ? v : null;
+      }
+      const parts = parsed.pathname.split('/').filter(Boolean);
+      if (parts.length >= 2 && (parts[0] === 'embed' || parts[0] === 'shorts' || parts[0] === 'live')) {
+        const id = parts[1];
+        return id && /^[a-zA-Z0-9_-]{6,20}$/.test(id) ? id : null;
+      }
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+export const YoutubeEmbedExtension = Node.create({
+  name: 'youtubeEmbed',
+  group: 'block',
+  atom: true,
+  draggable: true,
+
+  addAttributes() {
+    return {
+      videoId: {
+        default: null,
+        parseHTML: (el) => {
+          const attr = el.getAttribute('data-youtube-video');
+          if (attr) return attr;
+          const iframe = el.querySelector('iframe');
+          const src = iframe?.getAttribute('src') || el.getAttribute('src') || '';
+          return extractYouTubeVideoId(src);
+        },
+      },
+      width: {
+        default: '100%',
+        parseHTML: (el) => el.getAttribute('data-width') || el.style.width || '100%',
+      },
+    };
+  },
+
+  parseHTML() {
+    return [
+      { tag: 'div[data-youtube-video]' },
+      {
+        tag: 'iframe[src*="youtube.com/embed/"]',
+        getAttrs: (el) => {
+          const src = (el as HTMLElement).getAttribute('src') || '';
+          const videoId = extractYouTubeVideoId(src);
+          return videoId ? { videoId } : false;
+        },
+      },
+    ];
+  },
+
+  renderHTML({ HTMLAttributes }) {
+    const videoId = HTMLAttributes.videoId as string;
+    const width = (HTMLAttributes.width as string) || '100%';
+    return [
+      'div',
+      mergeAttributes({
+        'data-youtube-video': videoId,
+        'data-width': width,
+        style: `width: ${width}; max-width: 100%; margin: 0.75rem 0;`,
+      }),
+      [
+        'iframe',
+        {
+          src: `https://www.youtube.com/embed/${videoId}`,
+          allowfullscreen: 'true',
+          style: 'width: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: 0.75rem;',
+        },
+      ],
+    ];
+  },
+
+  addNodeView() {
+    return ReactNodeViewRenderer(YoutubeEmbedView);
   },
 });

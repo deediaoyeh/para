@@ -163,6 +163,19 @@ export function extractAllNoteAssets(
         summary.files.push({ id, label, url });
       });
 
+    // YouTube 嵌入影片
+    doc.querySelectorAll<HTMLElement>('[data-youtube-video]').forEach((el) => {
+      const videoId = el.getAttribute('data-youtube-video')?.trim();
+      if (!videoId) return;
+      const url = `https://www.youtube.com/watch?v=${videoId}`;
+      if (seenUrls.has(url)) return;
+      seenUrls.add(url);
+      summary.links.push({
+        label: `▶ YouTube 影片 (${videoId})`,
+        url,
+      });
+    });
+
     // 連結與站內引用資源
     doc.querySelectorAll<HTMLAnchorElement>('a').forEach((a) => {
       if (a.hasAttribute('data-drive-attachment-id')) return;
