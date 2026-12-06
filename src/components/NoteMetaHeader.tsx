@@ -34,6 +34,7 @@ import {
   getDeadlineCountdown,
   stripFileExtension,
 } from '../utils/paraHelpers';
+import { ProjectMemoCards } from './ProjectMemoCards';
 
 interface NoteMetaHeaderProps {
   file: ParaDriveFile;
@@ -757,6 +758,12 @@ export function NoteMetaHeader({
           </div>
         </div>
       )}
+
+      {/* 備忘小卡片區（支援專案、領域、資源與收集箱） */}
+      <ProjectMemoCards
+        memos={Array.isArray(meta.memos) ? meta.memos : []}
+        onChangeMemos={(nextMemos) => onChangeMeta({ memos: nextMemos })}
+      />
 
       {/* 主項目專屬：底下子事件列表與新增子事件 */}
       {(file.bucket === 'projects' ||

@@ -77,6 +77,7 @@ import {
   extractYouTubeVideoId,
 } from '../utils/tiptapIndent';
 import { NoteMetaHeader } from './NoteMetaHeader';
+import { ProjectMemoCards } from './ProjectMemoCards';
 
 interface HtmlInboxEditorProps {
   token: string;
@@ -640,6 +641,16 @@ export function HtmlInboxEditor({
               HTML 富文本
             </span>
           </div>
+
+          {isReadingMode && !showMobileMeta && (
+            <div className="mt-2">
+              <ProjectMemoCards
+                memos={Array.isArray(meta.memos) ? meta.memos : []}
+                onChangeMemos={(nextMemos) => onChangeMeta({ memos: nextMemos })}
+                readOnlyPinnedOnly
+              />
+            </div>
+          )}
 
           {(!isReadingMode || showMobileMeta) && (
             <NoteMetaHeader

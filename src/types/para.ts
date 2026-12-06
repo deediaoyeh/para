@@ -38,6 +38,16 @@ export interface NoteAttachmentItem {
   webViewLink: string;
 }
 
+export type MemoCardColor = 'amber' | 'sky' | 'emerald' | 'rose' | 'stone';
+
+export interface ProjectMemoCard {
+  id: string;
+  text: string;
+  color: MemoCardColor;
+  pinned?: boolean;
+  updatedAt: string;
+}
+
 export interface ParaNoteMeta {
   status?: ProjectStatus;
   priority?: ProjectPriority;
@@ -54,6 +64,7 @@ export interface ParaNoteMeta {
   dependsOn?: string[];
   taskSchedules?: Record<string, { startDate?: string; dependsOn?: string[] }>;
   attachments?: NoteAttachmentItem[];
+  memos?: ProjectMemoCard[];
   taskListId?: string;
   calendarEventId?: string;
   tags?: string[];
