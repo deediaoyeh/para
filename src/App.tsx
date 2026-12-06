@@ -40,6 +40,7 @@ import {
 import {
   AuthExpiredError,
   clearStoredToken,
+  getGoogleApiKey,
   getStoredToken,
   requestGoogleAccessToken,
 } from './services/googleAuth';
@@ -56,6 +57,7 @@ import {
 } from './utils/htmlAttachments';
 import { LoginScreen } from './components/LoginScreen';
 import { SecurityGate } from './components/SecurityGate';
+import { PublicShareView } from './components/PublicShareView';
 import { NoteEditor } from './components/NoteEditor';
 import { HtmlInboxEditor } from './components/HtmlInboxEditor';
 import { QuickCaptureModal } from './components/QuickCaptureModal';
@@ -1039,6 +1041,40 @@ export function App() {
     ]
   );
 
+  const handleTogglePublicShare = useCallback(
+    async (isPublic: boolean) => {
+      if (!token || !activeFile) return;
+      try {
+        // 1. 切換專案主檔公開唯讀權限
+        await driveApi.setDriveFilePublicReadable(token, activeFile.id, isPublic);
+
+        // 2. 一併切換此專案附帶的雲端圖片與檔案權限（讓外部使用者也能看見圖片與下載附件）
+        const htmlAtts = activeFile.isHtml
+          ? extractDriveAttachmentsFromHtml(noteBody)
+          : [];
+        const metaAttIds = (noteMeta.attachments ?? []).map((a) => a.id);
+        const allAssetIds = Array.from(
+          new Set([...htmlAtts.map((a) => a.id), ...metaAttIds])
+        );
+        if (allAssetIds.length > 0) {
+          await Promise.all(
+            allAssetIds.map((assetId) =>
+              driveApi.setDriveFilePublicReadable(token, assetId, isPublic)
+            )
+          );
+        }
+
+        // 3. 更新並儲存 isPublicShared 狀態
+        const nextMeta = { ...noteMeta, isPublicShared: isPublic };
+        setNoteMeta(nextMeta);
+        await saveCurrentNote(nextMeta);
+      } catch (err) {
+        handleApiError(err);
+      }
+    },
+    [token, activeFile, noteBody, noteMeta, saveCurrentNote, handleApiError]
+  );
+
   const resourceTagOptions = useMemo(() => {
     const tagSet = new Set<string>();
     files
@@ -1048,6 +1084,18 @@ export function App() {
       });
     return Array.from(tagSet).sort();
   }, [files, metaMap]);
+
+  // 外部唯讀分享模式（免登入 Google、完全不觸及安全閘門或其他筆記）
+  const sharedFileId = useMemo(
+    () => new URLSearchParams(window.location.search).get('share'),
+    []
+  );
+
+  if (sharedFileId) {
+    return (
+      <PublicShareView fileId={sharedFileId} apiKey={getGoogleApiKey()} />
+    );
+  }
 
   if (!token) {
     return (
@@ -1849,6 +1897,7 @@ export function App() {
                   onTrash={handleTrashActiveFile}
                   onOpenFile={(f) => void openFile(f)}
                   onCreateProjectFromArea={handleCreateProjectFromArea}
+                  onTogglePublicShare={handleTogglePublicShare}
                   onError={handleApiError}
                 />
               ) : (
@@ -1876,6 +1925,7 @@ export function App() {
                   onTrash={handleTrashActiveFile}
                   onOpenFile={(f) => void openFile(f)}
                   onCreateProjectFromArea={handleCreateProjectFromArea}
+                  onTogglePublicShare={handleTogglePublicShare}
                 />
               )}
             </div>

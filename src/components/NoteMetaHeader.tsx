@@ -13,9 +13,11 @@ import {
   FolderTree,
   GitBranch,
   Globe,
+  Lock,
   Pencil,
   Plus,
   RotateCcw,
+  Share2,
   Tag,
   Trash2,
   X,
@@ -53,6 +55,7 @@ interface NoteMetaHeaderProps {
   ) => Promise<void>;
   onOpenFile: (file: ParaDriveFile) => void;
   onCreateProjectFromArea?: (areaName: string) => Promise<void>;
+  onTogglePublicShare?: (isPublic: boolean) => Promise<void>;
 }
 
 export function NoteMetaHeader({
@@ -66,6 +69,7 @@ export function NoteMetaHeader({
   onCreateChildNote,
   onOpenFile,
   onCreateProjectFromArea,
+  onTogglePublicShare,
 }: NoteMetaHeaderProps) {
   const [tagInput, setTagInput] = useState('');
   const [editingTag, setEditingTag] = useState<string | null>(null);
@@ -79,6 +83,16 @@ export function NoteMetaHeader({
   const [triageTargetBucket, setTriageTargetBucket] =
     useState<ParaBucket>('projects');
   const [triageParentId, setTriageParentId] = useState('');
+  const [isTogglingShare, setIsTogglingShare] = useState(false);
+  const [copiedShareLink, setCopiedShareLink] = useState(false);
+
+  const shareUrl = `${window.location.origin}${window.location.pathname}?share=${encodeURIComponent(file.id)}`;
+
+  const handleCopyShareUrl = async () => {
+    await navigator.clipboard.writeText(shareUrl);
+    setCopiedShareLink(true);
+    setTimeout(() => setCopiedShareLink(false), 2000);
+  };
 
   const triageCandidates = (() => {
     const bucketItems = allFiles.filter(
@@ -755,6 +769,66 @@ export function NoteMetaHeader({
                 </div>
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* 專案對外唯讀分享控制 */}
+      {file.bucket === 'projects' && onTogglePublicShare && (
+        <div
+          className={`flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg border text-xs ${
+            meta.isPublicShared
+              ? 'bg-emerald-50/70 border-emerald-200 text-emerald-950'
+              : 'bg-stone-50 border-stone-200 text-stone-700'
+          }`}
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            {meta.isPublicShared ? (
+              <Globe className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+            ) : (
+              <Lock className="w-3.5 h-3.5 text-stone-400 shrink-0" />
+            )}
+            <span className="font-medium">
+              {meta.isPublicShared
+                ? '已開放外部唯讀檢視'
+                : '僅限本人存取（未對外開放）'}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            {meta.isPublicShared && (
+              <button
+                type="button"
+                onClick={() => void handleCopyShareUrl()}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-white border border-emerald-300 hover:bg-emerald-100 text-emerald-900 font-medium cursor-pointer"
+              >
+                <Share2 className="w-3 h-3" />
+                {copiedShareLink ? '已複製連結！' : '複製唯讀連結'}
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={isTogglingShare}
+              onClick={async () => {
+                setIsTogglingShare(true);
+                try {
+                  await onTogglePublicShare(!meta.isPublicShared);
+                } finally {
+                  setIsTogglingShare(false);
+                }
+              }}
+              className={`px-2.5 py-1 rounded font-medium cursor-pointer disabled:opacity-50 ${
+                meta.isPublicShared
+                  ? 'bg-white border border-stone-300 hover:bg-red-50 hover:text-red-700 hover:border-red-200 text-stone-700'
+                  : 'bg-stone-900 hover:bg-stone-800 text-white'
+              }`}
+            >
+              {isTogglingShare
+                ? '處理中...'
+                : meta.isPublicShared
+                ? '關閉分享'
+                : '開放唯讀分享'}
+            </button>
           </div>
         </div>
       )}

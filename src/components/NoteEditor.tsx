@@ -47,6 +47,7 @@ interface NoteEditorProps {
   onTrash: () => Promise<void>;
   onOpenFile: (file: ParaDriveFile) => void;
   onCreateProjectFromArea?: (areaName: string) => Promise<void>;
+  onTogglePublicShare?: (isPublic: boolean) => Promise<void>;
 }
 
 type ViewMode = 'edit' | 'split' | 'preview';
@@ -69,6 +70,7 @@ export function NoteEditor({
   onTrash,
   onOpenFile,
   onCreateProjectFromArea,
+  onTogglePublicShare,
 }: NoteEditorProps) {
   const [viewMode, setViewMode] = useState<ViewMode>(() =>
     window.innerWidth < 1024 ? 'preview' : 'split'
@@ -211,6 +213,7 @@ export function NoteEditor({
             onCreateChildNote={onCreateChildNote}
             onOpenFile={onOpenFile}
             onCreateProjectFromArea={onCreateProjectFromArea}
+            onTogglePublicShare={onTogglePublicShare}
           />
         </div>
 

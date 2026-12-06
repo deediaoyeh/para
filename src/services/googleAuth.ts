@@ -18,6 +18,12 @@ export class AuthExpiredError extends Error {
 const DEFAULT_GOOGLE_CLIENT_ID =
   '698887704970-b729g85hp93etn1vdd3mcknefs4l4gt7.apps.googleusercontent.com';
 
+const DEFAULT_GOOGLE_API_KEY = 'AIzaSyANWA3dcyIbcsiakxWlgBT8tnqi-hyMChM';
+
+export function getGoogleApiKey(): string {
+  return import.meta.env.VITE_GOOGLE_API_KEY || DEFAULT_GOOGLE_API_KEY;
+}
+
 export function getSavedClientId(): string {
   return (
     localStorage.getItem(CLIENT_ID_STORAGE_KEY) ||

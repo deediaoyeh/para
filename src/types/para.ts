@@ -65,6 +65,7 @@ export interface ParaNoteMeta {
   taskSchedules?: Record<string, { startDate?: string; dependsOn?: string[] }>;
   attachments?: NoteAttachmentItem[];
   memos?: ProjectMemoCard[];
+  isPublicShared?: boolean;
   taskListId?: string;
   calendarEventId?: string;
   tags?: string[];

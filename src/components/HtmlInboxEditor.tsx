@@ -105,6 +105,7 @@ interface HtmlInboxEditorProps {
   onTrash: () => Promise<void>;
   onOpenFile: (file: ParaDriveFile) => void;
   onCreateProjectFromArea?: (areaName: string) => Promise<void>;
+  onTogglePublicShare?: (isPublic: boolean) => Promise<void>;
   onError: (err: unknown) => void;
 }
 
@@ -148,6 +149,7 @@ export function HtmlInboxEditor({
   onTrash,
   onOpenFile,
   onCreateProjectFromArea,
+  onTogglePublicShare,
   onError,
 }: HtmlInboxEditorProps) {
   const imageInputRef = useRef<HTMLInputElement>(null);
@@ -664,6 +666,7 @@ export function HtmlInboxEditor({
               onCreateChildNote={onCreateChildNote}
               onOpenFile={onOpenFile}
               onCreateProjectFromArea={onCreateProjectFromArea}
+              onTogglePublicShare={onTogglePublicShare}
             />
           )}
         </div>

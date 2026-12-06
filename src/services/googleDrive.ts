@@ -511,6 +511,76 @@ export async function saveSecurityConfigFile(
   return created.id;
 }
 
+export async function setDriveFilePublicReadable(
+  token: string,
+  fileId: string,
+  isPublic: boolean
+): Promise<void> {
+  if (isPublic) {
+    const res = await googleFetch(
+      `${DRIVE_API}/files/${encodeURIComponent(fileId)}/permissions`,
+      token,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ role: 'reader', type: 'anyone' }),
+      }
+    );
+    if (!res.ok) {
+      throw new Error(`開啟公開唯讀權限失敗 (${res.status})`);
+    }
+    return;
+  }
+
+  const listRes = await googleFetch(
+    `${DRIVE_API}/files/${encodeURIComponent(fileId)}/permissions?fields=permissions(id,type)`,
+    token
+  );
+  if (!listRes.ok) return;
+  const data = (await listRes.json()) as {
+    permissions?: { id: string; type: string }[];
+  };
+  const anyonePerms = (data.permissions ?? []).filter(
+    (p) => p.type === 'anyone'
+  );
+  for (const perm of anyonePerms) {
+    await googleFetch(
+      `${DRIVE_API}/files/${encodeURIComponent(fileId)}/permissions/${encodeURIComponent(perm.id)}`,
+      token,
+      { method: 'DELETE' }
+    );
+  }
+}
+
+export async function readPublicDriveFile(
+  fileId: string,
+  apiKey: string
+): Promise<{ name: string; mimeType: string; modifiedTime?: string; raw: string }> {
+  const keyParam = `key=${encodeURIComponent(apiKey)}`;
+  const [metaRes, mediaRes] = await Promise.all([
+    fetch(
+      `${DRIVE_API}/files/${encodeURIComponent(fileId)}?fields=name,mimeType,modifiedTime&${keyParam}`
+    ),
+    fetch(`${DRIVE_API}/files/${encodeURIComponent(fileId)}?alt=media&${keyParam}`),
+  ]);
+
+  if (!metaRes.ok || !mediaRes.ok) {
+    const code = !metaRes.ok ? metaRes.status : mediaRes.status;
+    if (code === 404 || code === 403) {
+      throw new Error('此專案尚未開放公開唯讀檢視，或連結已失效。');
+    }
+    throw new Error(`讀取公開專案失敗 (${code})`);
+  }
+
+  const meta = (await metaRes.json()) as {
+    name: string;
+    mimeType: string;
+    modifiedTime?: string;
+  };
+  const raw = await mediaRes.text();
+  return { ...meta, raw };
+}
+
 export interface GoogleDocSummary {
   id: string;
   name: string;
