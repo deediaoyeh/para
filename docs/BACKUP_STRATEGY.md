@@ -10,7 +10,8 @@
 | :--- | :--- | :--- | :--- | :--- |
 | **L1 本機草稿防遺失** | 編輯中尚未寫回雲端的筆記內容 | 瀏覽器 `localStorage` | 即時自動暫存 | 重新開啟頁面時提示或接續編輯 |
 | **L2 雲端原生版本紀錄** | 每篇 `.html` / `.md` 筆記與附件檔案 | Google 雲端硬碟 `PARA_System/` | 每次儲存（`⌘S` / 自動同步） | 於 Google Drive 右鍵「管理版本」回溯 |
-| **L3 全庫 JSON 離線快照** | 全部分類筆記、Metadata、備忘小卡、里程碑與 Google Tasks | 本機下載 `para-backup-YYYY-MM-DD.json` | 系統左側「備份與手冊」→「匯出完整備份」 | 透過「從 JSON 還原」一鍵寫回雲端 |
+| **L3 定期雲端全庫快照** | 全部分類筆記、Metadata、備忘小卡、里程碑與 Google Tasks | Google 雲端硬碟 `PARA_System/_Backups/` | **每 3 天（72 小時）自動執行**，或手動「立即備份至 Google Drive」 | 於備份視窗清單一鍵「還原」 |
+| **L4 全庫 JSON 離線下載** | 同 L3 完整快照 + 系統原始碼封裝 | 本機下載 `para-backup-YYYY-MM-DD.json` | 系統左側「備份與手冊」→「匯出完整備份」 | 透過「從 JSON 還原」一鍵寫回雲端 |
 
 ---
 

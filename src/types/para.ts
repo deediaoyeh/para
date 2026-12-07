@@ -86,6 +86,7 @@ export interface ParaDriveFile {
 export interface ParaFolderMap {
   rootId: string;
   attachmentsId: string;
+  backupsId: string;
   folders: Record<ParaBucket, string>;
 }
 

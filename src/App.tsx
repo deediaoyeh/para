@@ -47,6 +47,7 @@ import {
 } from './services/googleAuth';
 import * as driveApi from './services/googleDrive';
 import * as tasksApi from './services/googleTasks';
+import { checkAndRunAutoCloudBackup } from './services/backup';
 import {
   parseMarkdownWithFrontmatter,
   serializeMarkdownWithFrontmatter,
@@ -225,6 +226,17 @@ export function App() {
 
         if (!options?.silent) {
           void scanAllMetadata(accessToken, allFiles);
+          void checkAndRunAutoCloudBackup(accessToken, map, allFiles)
+            .then((res) => {
+              if (res.executed && res.file) {
+                setStatusBanner(
+                  `已自動完成每 3 日雲端備份：PARA_System/_Backups/${res.file.name}`
+                );
+              }
+            })
+            .catch((err) => {
+              console.warn('背景自動雲端備份略過:', err);
+            });
         }
 
         // 若目前正在檢視的筆記未處於未儲存編輯狀態，且雲端版本已更新（例如另一端剛修改），自動拉取最新內容

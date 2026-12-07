@@ -8,9 +8,16 @@ import {
 import {
   createHtmlFile,
   createMarkdownFile,
+  type DriveBackupFileSummary,
+  listDriveBackups,
   readMarkdownFile,
+  uploadDriveBackupJson,
 } from './googleDrive';
 import { listTaskLists, listTasks } from './googleTasks';
+
+export const AUTO_BACKUP_INTERVAL_MS = 3 * 24 * 60 * 60 * 1000; // 每 3 天（72 小時）
+const AUTO_BACKUP_ENABLED_KEY = 'para_auto_cloud_backup_enabled';
+const LAST_CLOUD_BACKUP_TS_KEY = 'para_last_cloud_backup_ts';
 
 export interface ParaBackupNoteEntry {
   id: string;
@@ -172,4 +179,116 @@ export async function restoreParaBackupNotes(
   }
 
   return { restored, failed };
+}
+
+export function isAutoCloudBackupEnabled(): boolean {
+  try {
+    const val = localStorage.getItem(AUTO_BACKUP_ENABLED_KEY);
+    return val === null ? true : val === 'true';
+  } catch {
+    return true;
+  }
+}
+
+export function setAutoCloudBackupEnabled(enabled: boolean): void {
+  try {
+    localStorage.setItem(AUTO_BACKUP_ENABLED_KEY, String(enabled));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function getLastCloudBackupTimestamp(): number | null {
+  try {
+    const raw = localStorage.getItem(LAST_CLOUD_BACKUP_TS_KEY);
+    if (!raw) return null;
+    const n = Number(raw);
+    return Number.isFinite(n) ? n : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setLastCloudBackupTimestamp(ts: number): void {
+  try {
+    localStorage.setItem(LAST_CLOUD_BACKUP_TS_KEY, String(ts));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+/** 檢查是否距離上次雲端備份已超過 3 天（72 小時） */
+export async function checkAndRunAutoCloudBackup(
+  token: string,
+  folderMap: ParaFolderMap,
+  files: ParaDriveFile[]
+): Promise<{ executed: boolean; file?: DriveBackupFileSummary }> {
+  if (!isAutoCloudBackupEnabled() || files.length === 0) {
+    return { executed: false };
+  }
+  const now = Date.now();
+  const localLast = getLastCloudBackupTimestamp();
+  if (localLast && now - localLast < AUTO_BACKUP_INTERVAL_MS) {
+    return { executed: false };
+  }
+
+  // 再比對 Google Drive _Backups 資料夾內最新備份時間，避免換裝置重複備份
+  const existing = await listDriveBackups(token, folderMap.backupsId);
+  const latestRemote = existing
+    .filter((f) => f.name.startsWith('para-backup-') && f.name.endsWith('.json'))
+    .map((f) => (f.modifiedTime ? Date.parse(f.modifiedTime) : 0))
+    .filter((t) => Number.isFinite(t) && t > 0)
+    .sort((a, b) => b - a)[0];
+
+  if (latestRemote && now - latestRemote < AUTO_BACKUP_INTERVAL_MS) {
+    setLastCloudBackupTimestamp(latestRemote);
+    return { executed: false };
+  }
+
+  const uploaded = await runCloudBackupToDrive(token, folderMap, files);
+  return { executed: true, file: uploaded };
+}
+
+/** 立即打包所有資料並上傳至 Google Drive PARA_System/_Backups/ */
+export async function runCloudBackupToDrive(
+  token: string,
+  folderMap: ParaFolderMap,
+  files: ParaDriveFile[],
+  onProgress?: (message: string) => void
+): Promise<DriveBackupFileSummary> {
+  const payload = await buildParaBackupPayload(token, files, onProgress);
+  const dateTag = new Date().toISOString().slice(0, 10);
+  const fileName = `para-backup-${dateTag}.json`;
+  onProgress?.(`正在上傳至 Google 雲端硬碟 (_Backups/${fileName})...`);
+  const uploaded = await uploadDriveBackupJson(
+    token,
+    folderMap.backupsId,
+    fileName,
+    JSON.stringify(payload, null, 2)
+  );
+  setLastCloudBackupTimestamp(Date.now());
+  return uploaded;
+}
+
+/** 直接從 Google Drive _Backups/ 指定檔案讀取並還原 */
+export async function restoreFromDriveBackupFile(
+  token: string,
+  folderMap: ParaFolderMap,
+  existingFiles: ParaDriveFile[],
+  backupFileId: string,
+  onProgress?: (message: string) => void
+): Promise<{ restored: number; failed: number }> {
+  onProgress?.('正在從 Google Drive 讀取備份快照...');
+  const raw = await readMarkdownFile(token, backupFileId);
+  const parsed = JSON.parse(raw) as ParaBackupPayload;
+  if (parsed.app !== 'para-workspace' || !Array.isArray(parsed.notes)) {
+    throw new Error('非有效的 PARA 備份 JSON 檔案');
+  }
+  return restoreParaBackupNotes(
+    token,
+    folderMap,
+    existingFiles,
+    parsed,
+    onProgress
+  );
 }

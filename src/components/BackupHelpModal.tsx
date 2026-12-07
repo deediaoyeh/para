@@ -1,20 +1,33 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   BookOpen,
+  CloudUpload,
   Cpu,
   Download,
+  ExternalLink,
   HardDriveDownload,
+  RefreshCw,
   ShieldCheck,
   Upload,
   X,
 } from 'lucide-react';
 import { ParaDriveFile, ParaFolderMap } from '../types/para';
 import {
+  AUTO_BACKUP_INTERVAL_MS,
   buildParaBackupPayload,
   downloadBackupJson,
+  getLastCloudBackupTimestamp,
+  isAutoCloudBackupEnabled,
   ParaBackupPayload,
+  restoreFromDriveBackupFile,
   restoreParaBackupNotes,
+  runCloudBackupToDrive,
+  setAutoCloudBackupEnabled,
 } from '../services/backup';
+import {
+  type DriveBackupFileSummary,
+  listDriveBackups,
+} from '../services/googleDrive';
 
 interface BackupHelpModalProps {
   isOpen: boolean;
@@ -48,9 +61,100 @@ export function BackupHelpModal({
       return '';
     }
   });
+  const [autoCloudEnabled, setAutoCloudEnabled] = useState<boolean>(() =>
+    isAutoCloudBackupEnabled()
+  );
+  const [lastCloudTs, setLastCloudTs] = useState<number | null>(() =>
+    getLastCloudBackupTimestamp()
+  );
+  const [cloudBackups, setCloudBackups] = useState<DriveBackupFileSummary[]>(
+    []
+  );
+  const [loadingCloudList, setLoadingCloudList] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  const loadCloudBackups = async () => {
+    if (!token || !folderMap?.backupsId) return;
+    setLoadingCloudList(true);
+    try {
+      const list = await listDriveBackups(token, folderMap.backupsId);
+      setCloudBackups(list);
+    } catch (err) {
+      console.warn('讀取雲端備份清單失敗:', err);
+    } finally {
+      setLoadingCloudList(false);
+    }
+  };
+
+  useEffect(() => {
+    if (isOpen && activeTab === 'backup' && folderMap?.backupsId) {
+      void loadCloudBackups();
+    }
+  }, [isOpen, activeTab, folderMap?.backupsId]);
+
   if (!isOpen) return null;
+
+  const handleCloudBackupNow = async () => {
+    if (!token || !folderMap || isBusy) return;
+    setIsBusy(true);
+    setStatusMsg('');
+    setProgressMsg('準備備份至 Google Drive...');
+    try {
+      const uploaded = await runCloudBackupToDrive(
+        token,
+        folderMap,
+        files,
+        (msg) => setProgressMsg(msg)
+      );
+      setLastCloudTs(Date.now());
+      await loadCloudBackups();
+      setStatusMsg(
+        `已成功備份至 Google Drive：PARA_System/_Backups/${uploaded.name}`
+      );
+    } catch (err) {
+      setStatusMsg(
+        `雲端備份失敗：${err instanceof Error ? err.message : '未知錯誤'}`
+      );
+    } finally {
+      setProgressMsg('');
+      setIsBusy(false);
+    }
+  };
+
+  const handleRestoreFromCloud = async (backup: DriveBackupFileSummary) => {
+    if (!token || !folderMap || isBusy) return;
+    if (
+      !window.confirm(
+        `確定從雲端備份「${backup.name}」還原筆記嗎？\n（遇同名檔案將自動加上「_還原_日期」後綴，不會覆蓋現有筆記）`
+      )
+    ) {
+      return;
+    }
+    setIsBusy(true);
+    setStatusMsg('');
+    try {
+      const result = await restoreFromDriveBackupFile(
+        token,
+        folderMap,
+        files,
+        backup.id,
+        (msg) => setProgressMsg(msg)
+      );
+      await onReloadFiles();
+      setStatusMsg(
+        `雲端還原完成：成功 ${result.restored} 篇${
+          result.failed > 0 ? `，失敗 ${result.failed} 篇` : ''
+        }。`
+      );
+    } catch (err) {
+      setStatusMsg(
+        `雲端還原失敗：${err instanceof Error ? err.message : '未知錯誤'}`
+      );
+    } finally {
+      setProgressMsg('');
+      setIsBusy(false);
+    }
+  };
 
   const handleExportBackup = async () => {
     if (!token || isBusy) return;
@@ -193,6 +297,105 @@ export function BackupHelpModal({
         <div className="flex-1 overflow-y-auto p-4 sm:p-5 text-xs text-stone-700 space-y-4 leading-relaxed">
           {activeTab === 'backup' && (
             <div className="space-y-4">
+              {/* 每 3 天自動雲端備份區塊 */}
+              <div className="p-3.5 rounded-xl bg-emerald-50/60 border border-emerald-200 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <p className="font-semibold text-stone-900">
+                        每 3 天自動備份至 Google Drive
+                      </p>
+                      <label className="inline-flex items-center gap-1 text-[11px] text-stone-700 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={autoCloudEnabled}
+                          onChange={(e) => {
+                            const next = e.target.checked;
+                            setAutoCloudEnabled(next);
+                            setAutoCloudBackupEnabled(next);
+                          }}
+                          className="accent-emerald-700"
+                        />
+                        啟用
+                      </label>
+                    </div>
+                    <p className="text-[11px] text-stone-600 mt-0.5">
+                      儲存位置：<code className="px-1 bg-white rounded">PARA_System/_Backups/</code>
+                      {lastCloudTs
+                        ? `｜上次雲端備份：${new Date(lastCloudTs).toLocaleString('zh-TW', { hour12: false })}｜下次預計：${new Date(lastCloudTs + AUTO_BACKUP_INTERVAL_MS).toLocaleDateString('zh-TW')}`
+                        : '｜尚未執行過自動雲端備份'}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={isBusy || !folderMap}
+                      onClick={() => void handleCloudBackupNow()}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-medium disabled:opacity-50 cursor-pointer"
+                    >
+                      <CloudUpload className="w-3.5 h-3.5" />
+                      立即備份至 Google Drive
+                    </button>
+                    <button
+                      type="button"
+                      disabled={loadingCloudList || !folderMap}
+                      onClick={() => void loadCloudBackups()}
+                      className="p-1.5 rounded-lg bg-white border border-stone-300 hover:border-emerald-600 text-stone-600 cursor-pointer"
+                      title="重新整理雲端備份清單"
+                    >
+                      <RefreshCw
+                        className={`w-3.5 h-3.5 ${loadingCloudList ? 'animate-spin' : ''}`}
+                      />
+                    </button>
+                  </div>
+                </div>
+
+                {cloudBackups.length > 0 && (
+                  <div className="bg-white/90 border border-emerald-200/80 rounded-lg divide-y divide-stone-100 max-h-40 overflow-y-auto">
+                    {cloudBackups.map((item) => (
+                      <div
+                        key={item.id}
+                        className="px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px]"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <span className="font-medium text-stone-800 truncate block">
+                            {item.name}
+                          </span>
+                          <span className="text-[10px] text-stone-400">
+                            {item.modifiedTime
+                              ? new Date(item.modifiedTime).toLocaleString('zh-TW', {
+                                  hour12: false,
+                                })
+                              : ''}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {item.webViewLink && (
+                            <a
+                              href={item.webViewLink}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="p-1 text-stone-500 hover:text-stone-900"
+                              title="於 Google Drive 開啟"
+                            >
+                              <ExternalLink className="w-3.5 h-3.5" />
+                            </a>
+                          )}
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void handleRestoreFromCloud(item)}
+                            className="px-2 py-0.5 rounded bg-stone-100 hover:bg-amber-100 text-stone-700 hover:text-amber-900 font-medium cursor-pointer"
+                          >
+                            還原
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
               <div className="p-3.5 rounded-xl bg-amber-50/70 border border-amber-200 space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>

@@ -11,6 +11,7 @@ const DRIVE_API = 'https://www.googleapis.com/drive/v3';
 const DRIVE_UPLOAD_API = 'https://www.googleapis.com/upload/drive/v3';
 const ROOT_FOLDER_NAME = 'PARA_System';
 const ATTACHMENTS_FOLDER_NAME = '_Attachments';
+const BACKUPS_FOLDER_NAME = '_Backups';
 const FOLDER_MIME = 'application/vnd.google-apps.folder';
 
 async function findFolderByName(
@@ -73,6 +74,15 @@ export async function ensureParaFolders(token: string): Promise<ParaFolderMap> {
     attachmentsId = await createFolder(token, ATTACHMENTS_FOLDER_NAME, rootId);
   }
 
+  let backupsId = await findFolderByName(
+    token,
+    BACKUPS_FOLDER_NAME,
+    rootId
+  );
+  if (!backupsId) {
+    backupsId = await createFolder(token, BACKUPS_FOLDER_NAME, rootId);
+  }
+
   const folderEntries = await Promise.all(
     PARA_BUCKETS.map(async (b) => {
       let id = await findFolderByName(token, b.folderName, rootId);
@@ -84,7 +94,7 @@ export async function ensureParaFolders(token: string): Promise<ParaFolderMap> {
   );
 
   const folders = Object.fromEntries(folderEntries) as Record<ParaBucket, string>;
-  return { rootId, attachmentsId, folders };
+  return { rootId, attachmentsId, backupsId, folders };
 }
 
 export async function listBucketFiles(
@@ -628,4 +638,102 @@ export async function exportGoogleDocAsHtml(
     el.removeAttribute('style');
   });
   return doc.body?.innerHTML?.trim() || '<p><br></p>';
+}
+
+export interface DriveBackupFileSummary {
+  id: string;
+  name: string;
+  modifiedTime?: string;
+  size?: string;
+  webViewLink?: string;
+}
+
+/** 列出 Google Drive PARA_System/_Backups/ 內的所有備份檔案 */
+export async function listDriveBackups(
+  token: string,
+  backupsFolderId: string
+): Promise<DriveBackupFileSummary[]> {
+  const q = encodeURIComponent(
+    `'${backupsFolderId}' in parents and trashed = false`
+  );
+  const res = await googleFetch(
+    `${DRIVE_API}/files?q=${q}&fields=files(id,name,modifiedTime,size,webViewLink)&orderBy=modifiedTime%20desc&pageSize=30`,
+    token
+  );
+  if (!res.ok) {
+    throw new Error(`讀取雲端備份清單失敗 (${res.status})`);
+  }
+  const data = (await res.json()) as { files?: DriveBackupFileSummary[] };
+  return data.files ?? [];
+}
+
+/** 上傳或更新備份 JSON 檔案至 Google Drive PARA_System/_Backups/ */
+export async function uploadDriveBackupJson(
+  token: string,
+  backupsFolderId: string,
+  fileName: string,
+  jsonText: string
+): Promise<DriveBackupFileSummary> {
+  const escaped = fileName.replace(/'/g, "\\'");
+  const q = encodeURIComponent(
+    `'${backupsFolderId}' in parents and name = '${escaped}' and trashed = false`
+  );
+  const searchRes = await googleFetch(
+    `${DRIVE_API}/files?q=${q}&fields=files(id,name)&pageSize=1`,
+    token
+  );
+  let existingId: string | undefined;
+  if (searchRes.ok) {
+    const searchData = (await searchRes.json()) as {
+      files?: Array<{ id: string; name: string }>;
+    };
+    existingId = searchData.files?.[0]?.id;
+  }
+
+  if (existingId) {
+    const updateRes = await googleFetch(
+      `${DRIVE_UPLOAD_API}/files/${encodeURIComponent(existingId)}?uploadType=media&fields=id,name,modifiedTime,size,webViewLink`,
+      token,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json; charset=UTF-8' },
+        body: jsonText,
+      }
+    );
+    if (!updateRes.ok) {
+      throw new Error(`更新雲端備份失敗 (${updateRes.status})`);
+    }
+    return (await updateRes.json()) as DriveBackupFileSummary;
+  }
+
+  const metadata = {
+    name: fileName,
+    parents: [backupsFolderId],
+    mimeType: 'application/json',
+  };
+  const boundary = 'para_backup_boundary_' + Math.random().toString(36).slice(2);
+  const multipartBody =
+    `--${boundary}\r\n` +
+    `Content-Type: application/json; charset=UTF-8\r\n\r\n` +
+    `${JSON.stringify(metadata)}\r\n` +
+    `--${boundary}\r\n` +
+    `Content-Type: application/json; charset=UTF-8\r\n\r\n` +
+    `${jsonText}\r\n` +
+    `--${boundary}--`;
+
+  const createRes = await googleFetch(
+    `${DRIVE_UPLOAD_API}/files?uploadType=multipart&fields=id,name,modifiedTime,size,webViewLink`,
+    token,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': `multipart/related; boundary=${boundary}`,
+      },
+      body: multipartBody,
+    }
+  );
+  if (!createRes.ok) {
+    throw new Error(`上傳雲端備份失敗 (${createRes.status})`);
+  }
+  return (await createRes.json()) as DriveBackupFileSummary;
 }
