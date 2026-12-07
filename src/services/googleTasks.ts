@@ -32,7 +32,7 @@ export async function listTasks(
   taskListId: string
 ): Promise<GoogleTaskItem[]> {
   const res = await googleFetch(
-    `${TASKS_API}/lists/${encodeURIComponent(taskListId)}/tasks?showCompleted=true&showHidden=false&maxResults=100`,
+    `${TASKS_API}/lists/${encodeURIComponent(taskListId)}/tasks?showCompleted=true&showHidden=true&maxResults=100`,
     token
   );
   if (!res.ok) {

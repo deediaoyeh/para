@@ -545,6 +545,11 @@ export function SingleProjectGantt({
                       type="button"
                       onClick={() => void onToggleTask(task)}
                       className="flex items-center gap-1.5 min-w-0 flex-1 text-left cursor-pointer"
+                      title={
+                        done
+                          ? `已完成${task.completed ? `於 ${task.completed.slice(0, 10)}` : ''}（點擊可恢復為未完成）`
+                          : '點擊標記為已完成'
+                      }
                     >
                       {done ? (
                         <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
@@ -559,6 +564,18 @@ export function SingleProjectGantt({
                         {task.title}
                       </span>
                     </button>
+                    {done && (
+                      <span
+                        className="inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-medium shrink-0"
+                        title={
+                          task.completed
+                            ? `完成日期：${task.completed.slice(0, 10)}`
+                            : '已完成'
+                        }
+                      >
+                        已完成
+                      </span>
+                    )}
                     {deps.length > 0 && (
                       <button
                         type="button"
@@ -937,7 +954,7 @@ export function SingleProjectGantt({
                                 ? 'bg-emerald-100 border-emerald-400 text-emerald-900'
                                 : 'bg-sky-100 border-sky-400 text-sky-900'
                             }`}
-                            title={`${task.title}\n${formatDate(s)} ~ ${formatDate(e)}（拖曳可調整日期；拖曳右側橘點至另一任務可設為前置任務）`}
+                            title={`${done ? `[已完成${task.completed ? `於 ${task.completed.slice(0, 10)}` : ''}] ` : ''}${task.title}\n${formatDate(s)} ~ ${formatDate(e)}（拖曳可調整日期；拖曳右側橘點至另一任務可設為前置任務）`}
                           >
                             <div
                               onMouseDown={(ev) => {
@@ -954,8 +971,15 @@ export function SingleProjectGantt({
                               }}
                               className="w-2 h-full cursor-ew-resize hover:bg-black/15 shrink-0"
                             />
-                            <span className="px-1.5 text-[11px] truncate flex-1 pointer-events-none">
-                              {task.title}
+                            <span className="px-1.5 text-[11px] truncate flex-1 pointer-events-none flex items-center gap-1">
+                              {done && (
+                                <span className="font-semibold text-emerald-800 shrink-0">
+                                  ✓ 已完成
+                                </span>
+                              )}
+                              <span className={done ? 'line-through opacity-80 truncate' : 'truncate'}>
+                                {task.title}
+                              </span>
                             </span>
                             <div
                               onMouseDown={(ev) => {
@@ -1000,6 +1024,18 @@ export function SingleProjectGantt({
                         style={{ left: Math.max(8, todayOffsetPx) }}
                         className="absolute inline-flex items-center gap-1.5"
                       >
+                        {done && (
+                          <span
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-100 border border-emerald-400 text-emerald-900 text-[10px] font-medium"
+                            title={
+                              task.completed
+                                ? `完成日期：${task.completed.slice(0, 10)}`
+                                : '已完成'
+                            }
+                          >
+                            ✓ 已完成{task.completed ? ` (${task.completed.slice(0, 10)})` : ''}
+                          </span>
+                        )}
                         <button
                           type="button"
                           onClick={() => handleQuickScheduleTask(task.id)}
