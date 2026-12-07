@@ -234,6 +234,12 @@ export function NoteMetaHeader({
 
   return (
     <div className="space-y-2 mt-2">
+      {/* 備忘小卡片區（緊鄰專案標題下方） */}
+      <ProjectMemoCards
+        memos={Array.isArray(meta.memos) ? meta.memos : []}
+        onChangeMemos={(nextMemos) => onChangeMeta({ memos: nextMemos })}
+      />
+
       {/* 收集箱一鍵分流條 (Triage Bar) */}
       {file.bucket === 'inbox' && (
         <div className="px-2.5 py-2 rounded-lg bg-amber-50 border border-amber-200/80 text-xs space-y-2">
@@ -832,12 +838,6 @@ export function NoteMetaHeader({
           </div>
         </div>
       )}
-
-      {/* 備忘小卡片區（支援專案、領域、資源與收集箱） */}
-      <ProjectMemoCards
-        memos={Array.isArray(meta.memos) ? meta.memos : []}
-        onChangeMemos={(nextMemos) => onChangeMeta({ memos: nextMemos })}
-      />
 
       {/* 主項目專屬：底下子事件列表與新增子事件 */}
       {(file.bucket === 'projects' ||
