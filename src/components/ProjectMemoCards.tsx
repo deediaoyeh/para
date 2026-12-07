@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import {
   Check,
+  GripVertical,
   Pencil,
   Pin,
   Plus,
@@ -71,6 +72,9 @@ export function ProjectMemoCards({
   const [editText, setEditText] = useState('');
   const [editColor, setEditColor] = useState<MemoCardColor>('amber');
 
+  const [draggedId, setDraggedId] = useState<string | null>(null);
+  const [dragOverId, setDragOverId] = useState<string | null>(null);
+
   // 釘選的小卡排最前面
   const sortedMemos = [...memos].sort(
     (a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned))
@@ -132,6 +136,32 @@ export function ProjectMemoCards({
       )
     );
     setEditingId(null);
+  };
+
+  const handleDropReorder = (targetId: string) => {
+    if (!draggedId || draggedId === targetId) {
+      setDraggedId(null);
+      setDragOverId(null);
+      return;
+    }
+    const list = [...sortedMemos];
+    const fromIdx = list.findIndex((m) => m.id === draggedId);
+    const toIdx = list.findIndex((m) => m.id === targetId);
+    if (fromIdx === -1 || toIdx === -1) {
+      setDraggedId(null);
+      setDragOverId(null);
+      return;
+    }
+    const targetPinned = Boolean(list[toIdx].pinned);
+    const [moved] = list.splice(fromIdx, 1);
+    const updatedMoved: ProjectMemoCard = {
+      ...moved,
+      pinned: targetPinned,
+    };
+    list.splice(toIdx, 0, updatedMoved);
+    onChangeMemos(list);
+    setDraggedId(null);
+    setDragOverId(null);
   };
 
   return (
@@ -264,7 +294,42 @@ export function ProjectMemoCards({
             return (
               <div
                 key={memo.id}
-                className={`group p-2.5 rounded-xl border shadow-2xs flex flex-col justify-between gap-1.5 text-xs ${style.cardClass}`}
+                draggable={!readOnlyPinnedOnly}
+                onDragStart={(e) => {
+                  if (readOnlyPinnedOnly) return;
+                  setDraggedId(memo.id);
+                  e.dataTransfer.effectAllowed = 'move';
+                  e.dataTransfer.setData('text/plain', memo.id);
+                }}
+                onDragOver={(e) => {
+                  if (readOnlyPinnedOnly || !draggedId || draggedId === memo.id) return;
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = 'move';
+                  if (dragOverId !== memo.id) {
+                    setDragOverId(memo.id);
+                  }
+                }}
+                onDragLeave={() => {
+                  if (dragOverId === memo.id) {
+                    setDragOverId(null);
+                  }
+                }}
+                onDrop={(e) => {
+                  if (readOnlyPinnedOnly) return;
+                  e.preventDefault();
+                  handleDropReorder(memo.id);
+                }}
+                onDragEnd={() => {
+                  setDraggedId(null);
+                  setDragOverId(null);
+                }}
+                className={`group p-2.5 rounded-xl border shadow-2xs flex flex-col justify-between gap-1.5 text-xs transition-all ${style.cardClass} ${
+                  !readOnlyPinnedOnly ? 'cursor-grab active:cursor-grabbing' : ''
+                } ${draggedId === memo.id ? 'opacity-45 scale-[0.98]' : ''} ${
+                  dragOverId === memo.id
+                    ? 'ring-2 ring-amber-500 ring-offset-1'
+                    : ''
+                }`}
               >
                 <div className="whitespace-pre-wrap break-words leading-relaxed">
                   {memo.pinned && (
@@ -275,7 +340,10 @@ export function ProjectMemoCards({
 
                 {!readOnlyPinnedOnly && (
                   <div className="flex items-center justify-between pt-1 border-t border-black/5 text-[10px] opacity-80">
-                    <span>{memo.updatedAt}</span>
+                    <span className="inline-flex items-center gap-1">
+                      <GripVertical className="w-3 h-3 opacity-40 group-hover:opacity-90" />
+                      {memo.updatedAt}
+                    </span>
                     <div className="flex items-center gap-1">
                       <button
                         type="button"
