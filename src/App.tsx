@@ -13,6 +13,7 @@ import {
   Download,
   FileText,
   FolderKanban,
+  HardDriveDownload,
   Inbox,
   Kanban,
   ListTodo,
@@ -58,6 +59,7 @@ import {
 import { LoginScreen } from './components/LoginScreen';
 import { SecurityGate } from './components/SecurityGate';
 import { PublicShareView } from './components/PublicShareView';
+import { BackupHelpModal } from './components/BackupHelpModal';
 import { NoteEditor } from './components/NoteEditor';
 import { HtmlInboxEditor } from './components/HtmlInboxEditor';
 import { QuickCaptureModal } from './components/QuickCaptureModal';
@@ -129,6 +131,7 @@ export function App() {
 
   const [isQuickOpen, setIsQuickOpen] = useState(false);
   const [isDocsImportOpen, setIsDocsImportOpen] = useState(false);
+  const [isBackupHelpOpen, setIsBackupHelpOpen] = useState(false);
   const [showRightPanel, setShowRightPanel] = useState(
     () => window.innerWidth >= 1024
   );
@@ -1483,6 +1486,17 @@ export function App() {
                 </button>
               </div>
             )}
+            <button
+              type="button"
+              onClick={() => {
+                setIsBackupHelpOpen(true);
+                setMobileNavOpen(false);
+              }}
+              className="w-full flex items-center gap-1.5 text-xs text-stone-600 hover:text-stone-900 hover:bg-stone-200/60 px-2 py-1.5 rounded cursor-pointer font-medium"
+            >
+              <HardDriveDownload className="w-3.5 h-3.5 text-amber-700" />
+              備份與手冊
+            </button>
             <div className="flex items-center justify-between">
               <button
                 onClick={handleLogout}
@@ -1986,6 +2000,17 @@ export function App() {
         onClose={() => setIsDocsImportOpen(false)}
         onImportDoc={handleImportGoogleDocToInbox}
         onError={handleApiError}
+      />
+
+      <BackupHelpModal
+        isOpen={isBackupHelpOpen}
+        onClose={() => setIsBackupHelpOpen(false)}
+        token={token}
+        files={files}
+        folderMap={folderMap}
+        onReloadFiles={async () => {
+          await loadWorkspace(token, { refreshTasks: true });
+        }}
       />
     </div>
   );
