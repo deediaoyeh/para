@@ -65,11 +65,20 @@ npm run build
 # 3. 預覽正式版建置結果
 npm run preview
 
-# 4. 提交並觸發線上自動部署
+# 4. 本機常駐服務（macOS LaunchAgent，固定監聽 http://localhost:5173）
+npm run daemon:status    # 檢查 5173 連接埠常駐程序
+npm run daemon:restart   # 強制重啟 LaunchAgent 常駐服務
+
+# 5. 提交並觸發線上自動部署
 git add -A
 git commit -m "chore: update para workspace"
 git push origin main
 ```
+
+### 本機常駐守護架構（防止 `localhost:5173` 拒絕連線）
+- 由 macOS 原生 `launchd` 託管（設定檔：`~/Library/LaunchAgents/tw.deediao.para.local.plist`，範本存於 [scripts/tw.deediao.para.local.plist](../scripts/tw.deediao.para.local.plist)）。
+- 啟動腳本：[scripts/serve-local.mjs](../scripts/serve-local.mjs)（直接透過 Vite `createServer` Node API 鎖定 `port: 5173` 與 `strictPort: true`，避免 CLI 因無 TTY / stdin 關閉而自動退出）。
+- 具備 `RunAtLoad`（開機自動啟動）與 `KeepAlive`（程序崩潰或被關閉後 2 秒內自動重啟），完全不依賴終端機或編輯器視窗。
 
 ---
 

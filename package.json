@@ -6,7 +6,10 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "daemon:start": "node scripts/serve-local.mjs",
+    "daemon:status": "lsof -i :5173",
+    "daemon:restart": "launchctl kickstart -k gui/$(id -u)/tw.deediao.para.local"
   },
   "dependencies": {
     "@tiptap/extension-color": "^3.35.1",
