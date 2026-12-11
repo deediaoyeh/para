@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { NodeViewWrapper, type NodeViewProps } from '@tiptap/react';
+import { Download, Maximize2 } from 'lucide-react';
 import { fetchDriveFileBlobUrl } from '../services/googleDrive';
+import {
+  ImageLightboxModal,
+  downloadImageFile,
+} from './ImageLightboxModal';
 
 const sharedBlobCache = new Map<string, string>();
 
@@ -13,6 +18,8 @@ export function ResizableImageView({
   const imgRef = useRef<HTMLImageElement>(null);
   const [resizingWidth, setResizingWidth] = useState<number | null>(null);
   const [resolvedSrc, setResolvedSrc] = useState<string>(node.attrs.src || '');
+  const [lightboxOpen, setLightboxOpen] = useState(false);
+  const retriedRef = useRef(false);
 
   const driveFileId = node.attrs['data-drive-file-id'] as string | null;
   const widthAttr = node.attrs.width as string | null;
@@ -97,12 +104,39 @@ export function ResizableImageView({
         alt={node.attrs.alt || ''}
         data-drive-file-id={driveFileId || undefined}
         data-drag-handle
+        onDoubleClick={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          setLightboxOpen(true);
+        }}
+        onError={() => {
+          if (retriedRef.current || !driveFileId) return;
+          retriedRef.current = true;
+          const token = getToken?.();
+          if (token) {
+            void fetchDriveFileBlobUrl(token, driveFileId)
+              .then((blobUrl) => {
+                sharedBlobCache.set(driveFileId, blobUrl);
+                setResolvedSrc(blobUrl);
+              })
+              .catch(() => {
+                setResolvedSrc(
+                  `https://lh3.googleusercontent.com/d/${driveFileId}=s0`
+                );
+              });
+          } else {
+            setResolvedSrc(
+              `https://lh3.googleusercontent.com/d/${driveFileId}=s0`
+            );
+          }
+        }}
+        title="雙擊可放大至原尺寸並儲存圖片"
         style={{
           width: displayWidth ? '100%' : undefined,
           height: 'auto',
           margin: 0,
         }}
-        className={`block rounded-lg border transition-shadow cursor-grab active:cursor-grabbing ${
+        className={`block rounded-lg border transition-shadow cursor-zoom-in ${
           selected || resizingWidth !== null
             ? 'ring-2 ring-amber-500 border-amber-500'
             : 'border-stone-200'
@@ -146,6 +180,30 @@ export function ResizableImageView({
             原圖
           </button>
         )}
+        <button
+          type="button"
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            setLightboxOpen(true);
+          }}
+          className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded hover:bg-amber-600 text-white cursor-pointer"
+          title="放大檢視 1:1 原尺寸"
+        >
+          <Maximize2 className="w-3 h-3" />
+        </button>
+        <button
+          type="button"
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            void downloadImageFile(resolvedSrc, node.attrs.alt || 'image');
+          }}
+          className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded hover:bg-amber-600 text-white cursor-pointer"
+          title="儲存圖片"
+        >
+          <Download className="w-3 h-3" />
+        </button>
       </div>
 
       {/* 右下角自由拖曳縮放把手 */}
@@ -175,6 +233,12 @@ export function ResizableImageView({
           {resizingWidth} px
         </div>
       )}
+
+      <ImageLightboxModal
+        src={lightboxOpen ? resolvedSrc : null}
+        alt={node.attrs.alt || '圖片'}
+        onClose={() => setLightboxOpen(false)}
+      />
     </NodeViewWrapper>
   );
 }

@@ -193,6 +193,7 @@ export function App() {
   const activeFileRef = useRef<ParaDriveFile | null>(null);
   const folderMapRef = useRef<ParaFolderMap | null>(null);
   const metaScannedTimeRef = useRef<Record<string, string>>({});
+  const publicAssetIdsRef = useRef<Set<string>>(new Set());
   const noteBodyRef = useRef(noteBody);
   const isDirtyRef = useRef(false);
   const isSavingRef = useRef(false);
@@ -626,14 +627,38 @@ export function App() {
           );
           await driveApi.updateMarkdownFile(token, activeFile.id, content);
         }
+        const savedMeta = overrideMeta ?? noteMeta;
         localStorage.removeItem(`para_draft_${activeFile.id}`);
         setMetaMap((prev) => ({
           ...prev,
-          [activeFile.id]: overrideMeta ?? noteMeta,
+          [activeFile.id]: savedMeta,
         }));
         setIsDirty(false);
         setStatusBanner(null);
         setLastSyncedAt(new Date());
+
+        // 若此筆記處於公開分享狀態，自動確保新貼上的圖片與附件也具備公開可讀權限（避免破圖）
+        if (savedMeta.isPublicShared) {
+          const htmlAttIds = activeFile.isHtml
+            ? extractDriveAttachmentsFromHtml(bodyToSave).map((a) => a.id)
+            : [];
+          const metaAttIds = (savedMeta.attachments ?? []).map((a) => a.id);
+          const unsharedIds = Array.from(
+            new Set([...htmlAttIds, ...metaAttIds])
+          ).filter((id) => !publicAssetIdsRef.current.has(id));
+          if (unsharedIds.length > 0) {
+            void Promise.all(
+              unsharedIds.map(async (assetId) => {
+                try {
+                  await driveApi.setDriveFilePublicReadable(token, assetId, true);
+                  publicAssetIdsRef.current.add(assetId);
+                } catch {
+                  // ignore individual permission errors
+                }
+              })
+            );
+          }
+        }
       } catch (err) {
         handleApiError(err);
       } finally {

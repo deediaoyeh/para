@@ -5,6 +5,7 @@ import {
   Calendar,
   CheckCircle2,
   Circle,
+  Download,
   ExternalLink,
   Eye,
   Film,
@@ -16,7 +17,14 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import type { ParaNoteMeta } from '../types/para';
-import { readPublicDriveFile } from '../services/googleDrive';
+import {
+  fetchPublicDriveImageBlobUrl,
+  readPublicDriveFile,
+} from '../services/googleDrive';
+import {
+  ImageLightboxModal,
+  downloadImageFile,
+} from './ImageLightboxModal';
 import { parseHtmlWithMeta } from '../utils/htmlMeta';
 import { parseMarkdownWithFrontmatter } from '../utils/frontmatter';
 import { extractAllNoteAssets } from '../utils/htmlAttachments';
@@ -32,12 +40,29 @@ interface PublicShareViewProps {
 }
 
 /** 將公開 HTML 內的 Google Drive 圖片與 YouTube 卡片轉換為外部免登入可直接顯示的格式 */
-function preparePublicHtml(rawHtml: string): string {
+function preparePublicHtml(
+  rawHtml: string,
+  resolvedMap?: Map<string, string>
+): string {
   const doc = new DOMParser().parseFromString(rawHtml, 'text/html');
   doc.querySelectorAll<HTMLImageElement>('img[data-drive-file-id]').forEach((img) => {
     const id = img.getAttribute('data-drive-file-id');
     if (id) {
-      img.setAttribute('src', `https://drive.google.com/thumbnail?id=${id}&sz=w1600`);
+      const resolved = resolvedMap?.get(id);
+      img.setAttribute(
+        'src',
+        resolved || `https://lh3.googleusercontent.com/d/${id}=s0`
+      );
+      img.setAttribute('data-fallback-step', '0');
+      img.setAttribute(
+        'onerror',
+        `const s=this.dataset.fallbackStep||'0';if(s==='0'){this.dataset.fallbackStep='1';this.src='https://drive.google.com/thumbnail?id=${id}&sz=w2000';}else if(s==='1'){this.dataset.fallbackStep='2';this.src='https://drive.google.com/uc?export=view&id=${id}';}`
+      );
+      img.setAttribute(
+        'title',
+        '雙擊可放大至原尺寸並儲存圖片'
+      );
+      img.classList.add('cursor-zoom-in');
     }
   });
   doc.querySelectorAll<HTMLElement>('[data-youtube-video]').forEach((el) => {
@@ -64,9 +89,17 @@ export function PublicShareView({ fileId, apiKey }: PublicShareViewProps) {
   const [isHtml, setIsHtml] = useState(true);
   const [meta, setMeta] = useState<ParaNoteMeta>({});
   const [content, setContent] = useState('');
+  const [lightboxImg, setLightboxImg] = useState<{
+    src: string;
+    alt?: string;
+  } | null>(null);
+  const [publicImgUrlMap, setPublicImgUrlMap] = useState<Record<string, string>>(
+    {}
+  );
 
   useEffect(() => {
     let cancelled = false;
+    const createdUrls: string[] = [];
     setLoading(true);
     setErrorMsg(null);
 
@@ -77,7 +110,7 @@ export function PublicShareView({ fileId, apiKey }: PublicShareViewProps) {
     }
 
     readPublicDriveFile(fileId, apiKey)
-      .then((res) => {
+      .then(async (res) => {
         if (cancelled) return;
         const htmlFlag =
           res.name.toLowerCase().endsWith('.html') ||
@@ -90,7 +123,45 @@ export function PublicShareView({ fileId, apiKey }: PublicShareViewProps) {
         if (htmlFlag) {
           const parsed = parseHtmlWithMeta(res.raw);
           setMeta(parsed.meta);
-          setContent(preparePublicHtml(parsed.html));
+          const initialHtml = preparePublicHtml(parsed.html);
+          setContent(initialHtml);
+
+          // 透過 Drive API v3 + API Key 將公開圖片轉為穩定的本地 Blob URL，避免 Drive 轉址或縮圖失效破圖
+          const doc = new DOMParser().parseFromString(parsed.html, 'text/html');
+          const driveIds = Array.from(
+            new Set([
+              ...Array.from(
+                doc.querySelectorAll<HTMLElement>('img[data-drive-file-id]')
+              )
+                .map((el) => el.getAttribute('data-drive-file-id'))
+                .filter((id): id is string => Boolean(id)),
+              ...(parsed.meta.attachments ?? [])
+                .filter((a) => a.kind === 'image' && a.id)
+                .map((a) => a.id),
+            ])
+          );
+          if (driveIds.length > 0) {
+            const resolvedMap = new Map<string, string>();
+            await Promise.all(
+              driveIds.map(async (id) => {
+                try {
+                  const blobUrl = await fetchPublicDriveImageBlobUrl(id, apiKey);
+                  if (cancelled) {
+                    URL.revokeObjectURL(blobUrl);
+                    return;
+                  }
+                  createdUrls.push(blobUrl);
+                  resolvedMap.set(id, blobUrl);
+                } catch {
+                  // fallback 由 img onError 接手處理
+                }
+              })
+            );
+            if (!cancelled && resolvedMap.size > 0) {
+              setPublicImgUrlMap(Object.fromEntries(resolvedMap));
+              setContent(preparePublicHtml(parsed.html, resolvedMap));
+            }
+          }
         } else {
           const parsed = parseMarkdownWithFrontmatter(res.raw);
           setMeta(parsed.meta);
@@ -110,6 +181,7 @@ export function PublicShareView({ fileId, apiKey }: PublicShareViewProps) {
 
     return () => {
       cancelled = true;
+      createdUrls.forEach((u) => URL.revokeObjectURL(u));
     };
   }, [fileId, apiKey]);
 
@@ -279,7 +351,20 @@ export function PublicShareView({ fileId, apiKey }: PublicShareViewProps) {
         </section>
 
         {/* Main Content */}
-        <article className="bg-white border border-stone-200 rounded-2xl p-5 sm:p-8 shadow-2xs">
+        <article
+          className="bg-white border border-stone-200 rounded-2xl p-5 sm:p-8 shadow-2xs"
+          onDoubleClick={(e) => {
+            const target = e.target as HTMLElement | null;
+            const img = target?.closest('img');
+            if (img) {
+              e.preventDefault();
+              setLightboxImg({
+                src: img.currentSrc || img.src,
+                alt: img.alt || '圖片',
+              });
+            }
+          }}
+        >
           {isHtml ? (
             <div
               className="ProseMirror"
@@ -330,21 +415,41 @@ export function PublicShareView({ fileId, apiKey }: PublicShareViewProps) {
                   <ExternalLink className="w-3.5 h-3.5 text-stone-400 shrink-0" />
                 </a>
               ))}
-              {assets.images.map((img, i) => (
-                <a
-                  key={`img-${i}`}
-                  href={img.url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-stone-50 border border-stone-200 hover:border-amber-500 text-xs text-stone-800"
-                >
-                  <span className="flex items-center gap-1.5 truncate">
-                    <ImageIcon className="w-3.5 h-3.5 text-amber-700 shrink-0" />
-                    <span className="truncate">{img.label}</span>
-                  </span>
-                  <ExternalLink className="w-3.5 h-3.5 text-stone-400 shrink-0" />
-                </a>
-              ))}
+              {assets.images.map((img, i) => {
+                const resolvedImgUrl =
+                  (img.id && publicImgUrlMap[img.id]) ||
+                  (img.id
+                    ? `https://lh3.googleusercontent.com/d/${img.id}=s0`
+                    : img.url);
+                return (
+                  <div
+                    key={`img-${i}`}
+                    className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-stone-50 border border-stone-200 hover:border-amber-500 text-xs text-stone-800"
+                  >
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setLightboxImg({ src: resolvedImgUrl, alt: img.label })
+                      }
+                      className="flex items-center gap-1.5 truncate flex-1 text-left cursor-pointer hover:text-amber-900"
+                      title="點擊檢視原尺寸圖片"
+                    >
+                      <ImageIcon className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                      <span className="truncate">{img.label}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void downloadImageFile(resolvedImgUrl, img.label)
+                      }
+                      className="p-1 text-stone-500 hover:text-amber-700 cursor-pointer shrink-0"
+                      title="儲存圖片"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                );
+              })}
               {assets.links
                 .filter((l) => !l.noteId)
                 .map((lnk, i) => (
@@ -366,6 +471,11 @@ export function PublicShareView({ fileId, apiKey }: PublicShareViewProps) {
           </section>
         )}
       </main>
+      <ImageLightboxModal
+        src={lightboxImg?.src ?? null}
+        alt={lightboxImg?.alt}
+        onClose={() => setLightboxImg(null)}
+      />
     </div>
   );
 }

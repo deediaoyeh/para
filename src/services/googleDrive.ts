@@ -359,6 +359,21 @@ export async function fetchDriveFileBlobUrl(
   return URL.createObjectURL(blob);
 }
 
+/** 公開唯讀模式免登入透過 API Key 下載公開圖片為穩定的 Blob URL（避免 Drive thumbnail 破圖） */
+export async function fetchPublicDriveImageBlobUrl(
+  fileId: string,
+  apiKey: string
+): Promise<string> {
+  const res = await fetch(
+    `${DRIVE_API}/files/${encodeURIComponent(fileId)}?alt=media&key=${encodeURIComponent(apiKey)}`
+  );
+  if (!res.ok) {
+    throw new Error(`讀取公開圖片失敗 (${res.status})`);
+  }
+  const blob = await res.blob();
+  return URL.createObjectURL(blob);
+}
+
 /** 下載 Google Drive 檔案二進位內容與原始檔名/MIME（用於打包匯出至 Obsidian） */
 export async function downloadDriveFileBlob(
   token: string,
