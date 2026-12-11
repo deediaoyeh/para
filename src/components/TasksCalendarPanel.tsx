@@ -199,14 +199,43 @@ export function TasksCalendarPanel({
     };
   }, [token, syncTick]);
 
-  // Sync selectedListId when switching note
+  // Sync selectedListId when switching note & auto-align bound list title prefix/name
   useEffect(() => {
     if (meta.taskListId) {
       setSelectedListId(meta.taskListId);
+      if (activeFile) {
+        const boundList = taskLists.find((l) => l.id === meta.taskListId);
+        if (
+          boundList &&
+          /^\[(專案|領域|資源|封存|收集箱)\]\s*/.test(boundList.title)
+        ) {
+          const prefix =
+            activeFile.bucket === 'projects'
+              ? '[專案]'
+              : activeFile.bucket === 'areas'
+              ? '[領域]'
+              : activeFile.bucket === 'resources'
+              ? '[資源]'
+              : activeFile.bucket === 'archives'
+              ? '[封存]'
+              : '[收集箱]';
+          const expectedTitle = `${prefix} ${stripFileExtension(activeFile.name)}`;
+          if (boundList.title !== expectedTitle) {
+            void tasksApi
+              .updateTaskListTitle(token, boundList.id, expectedTitle)
+              .then((updated) => {
+                setTaskLists((prev) =>
+                  prev.map((l) => (l.id === updated.id ? updated : l))
+                );
+              })
+              .catch((err) => console.warn('自動校正任務清單名稱失敗:', err));
+          }
+        }
+      }
     } else if (taskLists.length > 0 && !selectedListId) {
       setSelectedListId(taskLists[0].id);
     }
-  }, [activeFile?.id, meta.taskListId, taskLists]);
+  }, [activeFile?.id, activeFile?.bucket, activeFile?.name, meta.taskListId, taskLists, token]);
 
   // Load tasks for selected list
   useEffect(() => {

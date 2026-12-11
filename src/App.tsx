@@ -892,6 +892,29 @@ export function App() {
       );
       setActiveFile(updated);
       setActiveBucket(target);
+
+      // 若此筆記已綁定專屬 Google Tasks 清單，同步更新清單分類前綴（如 [專案] -> [領域]）
+      if (noteMeta.taskListId) {
+        const prefix =
+          target === 'projects'
+            ? '[專案]'
+            : target === 'areas'
+            ? '[領域]'
+            : target === 'resources'
+            ? '[資源]'
+            : target === 'archives'
+            ? '[封存]'
+            : '[收集箱]';
+        const cleanTitle = updated.name.replace(/\.(md|html?)$/i, '');
+        void tasksApi
+          .updateTaskListTitle(
+            token,
+            noteMeta.taskListId,
+            `${prefix} ${cleanTitle}`
+          )
+          .then(() => setSyncTick((n) => n + 1))
+          .catch((err) => console.warn('同步任務清單分類前綴失敗:', err));
+      }
     } catch (err) {
       handleApiError(err);
     }
@@ -954,6 +977,29 @@ export function App() {
       );
       setActiveFile(updated);
       setLastSyncedAt(new Date());
+
+      // 若此筆記已綁定專屬 Google Tasks 清單，同步更新清單名稱
+      if (noteMeta.taskListId) {
+        const prefix =
+          updated.bucket === 'projects'
+            ? '[專案]'
+            : updated.bucket === 'areas'
+            ? '[領域]'
+            : updated.bucket === 'resources'
+            ? '[資源]'
+            : updated.bucket === 'archives'
+            ? '[封存]'
+            : '[收集箱]';
+        const cleanTitle = updated.name.replace(/\.(md|html?)$/i, '');
+        void tasksApi
+          .updateTaskListTitle(
+            token,
+            noteMeta.taskListId,
+            `${prefix} ${cleanTitle}`
+          )
+          .then(() => setSyncTick((n) => n + 1))
+          .catch((err) => console.warn('同步任務清單名稱失敗:', err));
+      }
     } catch (err) {
       handleApiError(err);
     }

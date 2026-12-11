@@ -27,6 +27,27 @@ export async function createTaskList(
   return (await res.json()) as GoogleTaskList;
 }
 
+/** 更新 Google Tasks 清單名稱（例如筆記切換分類或改名時同步前綴） */
+export async function updateTaskListTitle(
+  token: string,
+  taskListId: string,
+  title: string
+): Promise<GoogleTaskList> {
+  const res = await googleFetch(
+    `${TASKS_API}/users/@me/lists/${encodeURIComponent(taskListId)}`,
+    token,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: taskListId, title }),
+    }
+  );
+  if (!res.ok) {
+    throw new Error(`更新任務清單名稱失敗 (${res.status})`);
+  }
+  return (await res.json()) as GoogleTaskList;
+}
+
 export async function listTasks(
   token: string,
   taskListId: string
