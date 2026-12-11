@@ -48,28 +48,6 @@ export interface ProjectMemoCard {
   updatedAt: string;
 }
 
-export type NotionColumnType = 'text' | 'date' | 'checkbox' | 'number' | 'status';
-
-export interface NotionTableColumn {
-  id: string;
-  name: string;
-  type: NotionColumnType;
-}
-
-export interface NotionTableRow {
-  id: string;
-  cells: Record<string, string | number | boolean>;
-}
-
-export interface NotionTableData {
-  id: string;
-  title: string;
-  description?: string;
-  columns: NotionTableColumn[];
-  rows: NotionTableRow[];
-  updatedAt?: string;
-}
-
 export interface ParaNoteMeta {
   status?: ProjectStatus;
   priority?: ProjectPriority;
@@ -91,7 +69,6 @@ export interface ParaNoteMeta {
   lockPasswordHash?: string;
   lockPasswordSalt?: string;
   linkedNoteIds?: string[];
-  dataTables?: Record<string, NotionTableData>;
   taskListId?: string;
   calendarEventId?: string;
   tags?: string[];

@@ -4,8 +4,6 @@ import Link from '@tiptap/extension-link';
 import { ReactNodeViewRenderer } from '@tiptap/react';
 import { ResizableImageView } from '../components/ResizableImageView';
 import { YoutubeEmbedView } from '../components/YoutubeEmbedView';
-import { NotionDataTableNodeView } from '../components/NotionDataTableView';
-import { decodeNotionTablePayload } from './notionTablePresets';
 
 declare module '@tiptap/core' {
   interface Commands<ReturnType> {
@@ -275,82 +273,5 @@ export const YoutubeEmbedExtension = Node.create({
 
   addNodeView() {
     return ReactNodeViewRenderer(YoutubeEmbedView);
-  },
-});
-
-export const DataTableExtension = Node.create({
-  name: 'notionDataTable',
-  group: 'block',
-  atom: true,
-  draggable: true,
-
-  addAttributes() {
-    return {
-      tableId: {
-        default: null,
-        parseHTML: (el) => el.getAttribute('data-table-id'),
-      },
-      payload: {
-        default: '',
-        parseHTML: (el) => el.getAttribute('data-table-payload') || '',
-      },
-    };
-  },
-
-  parseHTML() {
-    return [{ tag: 'div[data-para-table]' }];
-  },
-
-  renderHTML({ HTMLAttributes }) {
-    const tableId = (HTMLAttributes.tableId as string) || '';
-    const payload = (HTMLAttributes.payload as string) || '';
-    const parsed = decodeNotionTablePayload(payload);
-    if (!parsed) {
-      return [
-        'div',
-        mergeAttributes({
-          'data-para-table': 'true',
-          'data-table-id': tableId,
-          'data-table-payload': payload,
-        }),
-        ['p', {}, 'Notion 資料表'],
-      ];
-    }
-
-    const headCells = parsed.columns.map((c) => ['th', {}, c.name]);
-    const bodyRows = parsed.rows.map((r) => [
-      'tr',
-      {},
-      ...parsed.columns.map((c) => {
-        const val = r.cells[c.id];
-        const text =
-          c.type === 'checkbox'
-            ? val
-              ? '☑'
-              : '☐'
-            : String(val ?? '');
-        return ['td', {}, text];
-      }),
-    ]);
-
-    return [
-      'div',
-      mergeAttributes({
-        'data-para-table': 'true',
-        'data-table-id': tableId,
-        'data-table-payload': payload,
-      }),
-      ['p', {}, ['strong', {}, parsed.title]],
-      [
-        'table',
-        {},
-        ['thead', {}, ['tr', {}, ...headCells]],
-        ['tbody', {}, ...bodyRows],
-      ],
-    ];
-  },
-
-  addNodeView() {
-    return ReactNodeViewRenderer(NotionDataTableNodeView);
   },
 });
