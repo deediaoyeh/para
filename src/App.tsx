@@ -1514,17 +1514,17 @@ export function App() {
 
         {/* Left Navigation Sidebar */}
         <nav
-          className={`fixed inset-y-0 left-0 z-40 w-64 bg-[#F5F4F0] border-r border-stone-200/90 flex flex-col shrink-0 transition-transform duration-200 lg:static lg:w-60 lg:translate-x-0 ${
+          className={`fixed inset-y-0 left-0 z-40 w-64 bg-[#F5F3EE] border-r border-[#E6E2DA] flex flex-col shrink-0 transition-transform duration-200 lg:static lg:w-60 lg:translate-x-0 ${
             mobileNavOpen ? 'translate-x-0 shadow-xl' : '-translate-x-full'
           }`}
         >
-          <div className="p-3.5 border-b border-stone-200/80 space-y-2.5 bg-white/60">
+          <div className="p-3.5 border-b border-[#E6E2DA] space-y-2.5 bg-[#FAF9F6]/70">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
-                <div className="w-7 h-7 rounded-lg bg-stone-900 text-white flex items-center justify-center shrink-0 shadow-2xs">
-                  <Layers className="w-3.5 h-3.5 text-amber-400" />
+                <div className="w-7 h-7 rounded-lg bg-stone-800 text-stone-100 flex items-center justify-center shrink-0">
+                  <Layers className="w-3.5 h-3.5 text-stone-300" />
                 </div>
-                <span className="font-bold text-sm text-stone-900 tracking-tight truncate">
+                <span className="font-semibold text-sm text-stone-800 tracking-tight truncate">
                   PARA 工作空間
                 </span>
               </div>
@@ -1679,8 +1679,8 @@ export function App() {
                 }}
                 className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
                   mainView === 'review'
-                    ? 'bg-amber-700 text-white'
-                    : 'text-amber-900 bg-amber-50/70 hover:bg-amber-100/80'
+                    ? 'bg-stone-800 text-white'
+                    : 'text-stone-700 bg-[#EFECE6]/70 hover:bg-[#E7E2D8]'
                 }`}
               >
                 <span className="flex items-center gap-2">
@@ -2033,8 +2033,8 @@ export function App() {
                         <div
                           className={`flex items-stretch border-l-[3px] transition-colors duration-150 ${
                             isActive
-                              ? 'border-l-amber-600 bg-amber-50/75'
-                              : 'border-l-transparent hover:bg-stone-50'
+                              ? 'border-l-stone-700 bg-[#EFECE6]/85'
+                              : 'border-l-transparent hover:bg-[#F8F7F4]'
                           }`}
                         >
                           {children.length > 0 && (
@@ -2365,7 +2365,7 @@ export function App() {
         <button
           type="button"
           onClick={() => setIsQuickOpen(true)}
-          className="flex flex-col items-center justify-center gap-0.5 px-3 py-1 rounded-lg text-[10px] font-medium text-amber-800 bg-amber-50/80 hover:bg-amber-100 cursor-pointer"
+          className="flex flex-col items-center justify-center gap-0.5 px-3 py-1 rounded-lg text-[10px] font-medium text-stone-800 bg-[#EFECE6] hover:bg-[#E5E0D7] cursor-pointer"
         >
           <Plus className="w-4 h-4" />
           <span>快記/搜尋</span>

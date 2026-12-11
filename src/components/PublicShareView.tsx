@@ -214,16 +214,16 @@ export function PublicShareView({ fileId, apiKey }: PublicShareViewProps) {
   }
 
   return (
-    <div className="min-h-dvh bg-[#F8F7F4] text-stone-900 flex flex-col overflow-x-hidden">
+    <div className="min-h-dvh bg-[#FAF9F6] text-stone-800 flex flex-col overflow-x-hidden">
       {/* Top Sticky Glass Header */}
-      <header className="bg-white/85 backdrop-blur-md border-b border-stone-200/80 sticky top-0 z-20 print:hidden">
+      <header className="bg-[#FAF9F6]/90 backdrop-blur-md border-b border-[#E8E4DC] sticky top-0 z-20 print:hidden">
         <div className="max-w-4xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-7 h-7 rounded-lg bg-stone-900 text-white flex items-center justify-center shrink-0">
-              <Layers className="w-3.5 h-3.5 text-amber-400" />
+            <div className="w-7 h-7 rounded-lg bg-stone-800 text-stone-100 flex items-center justify-center shrink-0">
+              <Layers className="w-3.5 h-3.5 text-stone-300" />
             </div>
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-amber-50 border border-amber-200/80 text-amber-900 shrink-0">
-              <Eye className="w-3 h-3 text-amber-700" />
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-[#EFECE6] border border-[#E2DDD3] text-stone-700 shrink-0">
+              <Eye className="w-3 h-3 text-stone-500" />
               公開唯讀檢視
             </span>
             {modifiedTime && (
@@ -266,13 +266,13 @@ export function PublicShareView({ fileId, apiKey }: PublicShareViewProps) {
 
       <main className="flex-1 max-w-4xl w-full mx-auto px-3.5 sm:px-6 py-4 sm:py-10 space-y-4 sm:space-y-6">
         {/* Hero Project Overview Card */}
-        <section className="bg-white border border-stone-200/90 rounded-2xl overflow-hidden shadow-xs">
-          <div className="h-1.5 bg-gradient-to-r from-amber-600 via-amber-500 to-stone-800" />
+        <section className="bg-white border border-[#E8E4DC] rounded-2xl overflow-hidden shadow-2xs">
+          <div className="h-[2px] bg-[#D6CFC2]" />
           <div className="p-4 sm:p-6 space-y-4 sm:space-y-5">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="space-y-2 min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2 text-[11px] font-medium text-stone-500">
-                  <span className="uppercase tracking-wider text-amber-800 font-semibold">
+                  <span className="uppercase tracking-widest text-stone-500 font-medium">
                     PARA Project Brief
                   </span>
                   {modifiedTime && (
@@ -398,13 +398,13 @@ export function PublicShareView({ fileId, apiKey }: PublicShareViewProps) {
             {typeof meta.progress === 'number' && (
               <div className="space-y-1.5 pt-1">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="font-medium text-stone-600">整體完成進度</span>
-                  <span className="font-bold text-stone-900">{progress}%</span>
+                  <span className="font-medium text-stone-500">整體完成進度</span>
+                  <span className="font-semibold text-stone-800">{progress}%</span>
                 </div>
-                <div className="h-2.5 bg-stone-100 rounded-full overflow-hidden">
+                <div className="h-2 bg-[#EFECE6] rounded-full overflow-hidden">
                   <div
                     style={{ width: `${progress}%` }}
-                    className="h-full bg-gradient-to-r from-amber-600 to-amber-400 rounded-full transition-all duration-300"
+                    className="h-full bg-stone-700 rounded-full transition-all duration-300"
                   />
                 </div>
               </div>

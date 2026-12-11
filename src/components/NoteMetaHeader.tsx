@@ -1086,14 +1086,14 @@ export function NoteMetaHeader({
 
       {/* 專案結束匯出至 Obsidian（含圖片/附件打包與自動封存） */}
       {file.bucket === 'projects' && !meta.parentId && onFinishAndExportObsidian && (
-        <div className="px-3 py-2 rounded-lg border border-purple-200 bg-purple-50/70 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="px-3 py-2 rounded-lg border border-stone-200 bg-[#F7F5F0] flex flex-wrap items-center justify-between gap-2 text-xs">
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1.5 font-medium text-purple-950">
-              <FolderOutput className="w-3.5 h-3.5 text-purple-700 shrink-0" />
+            <div className="flex items-center gap-1.5 font-medium text-stone-800">
+              <FolderOutput className="w-3.5 h-3.5 text-stone-600 shrink-0" />
               <span>結案匯出至 Obsidian（含筆記、備忘、任務、圖片與檔案）並自動封存</span>
             </div>
             {exportObsidianProgress && (
-              <p className="text-[11px] text-purple-700 mt-0.5 truncate">
+              <p className="text-[11px] text-stone-600 mt-0.5 truncate">
                 {exportObsidianProgress}
               </p>
             )}
@@ -1111,7 +1111,7 @@ export function NoteMetaHeader({
                     // user cancelled
                   }
                 }}
-                className="px-2 py-1 rounded border border-purple-200 bg-white hover:bg-purple-100 text-purple-900 text-[11px] cursor-pointer disabled:opacity-50"
+                className="px-2 py-1 rounded border border-stone-300 bg-white hover:bg-stone-100 text-stone-700 text-[11px] cursor-pointer disabled:opacity-50"
                 title="選取或更換本機 Obsidian Vault 資料夾"
               >
                 指定 Vault
@@ -1138,7 +1138,7 @@ export function NoteMetaHeader({
                   setIsExportingObsidian(false);
                 }
               }}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-purple-700 hover:bg-purple-800 text-white font-medium cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-stone-800 hover:bg-stone-700 text-white font-medium cursor-pointer disabled:opacity-50 transition-colors"
             >
               <FolderOutput className="w-3.5 h-3.5" />
               {isExportingObsidian ? '打包匯出中...' : '專案結束匯出'}
