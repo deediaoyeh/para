@@ -191,6 +191,8 @@ export function App() {
       !unlockedItemIds.has(activeFile.id)
   );
   const activeFileRef = useRef<ParaDriveFile | null>(null);
+  const folderMapRef = useRef<ParaFolderMap | null>(null);
+  const metaScannedTimeRef = useRef<Record<string, string>>({});
   const noteBodyRef = useRef(noteBody);
   const isDirtyRef = useRef(false);
   const isSavingRef = useRef(false);
@@ -228,7 +230,10 @@ export function App() {
   const scanAllMetadata = useCallback(
     async (accessToken: string, targetFiles: ParaDriveFile[]) => {
       const readable = targetFiles.filter(
-        (f) => f.bucket !== 'archives' && (f.isHtml || f.isMarkdown)
+        (f) =>
+          f.bucket !== 'archives' &&
+          (f.isHtml || f.isMarkdown) &&
+          (!f.modifiedTime || metaScannedTimeRef.current[f.id] !== f.modifiedTime)
       );
       if (readable.length === 0) return;
       setIsScanningMeta(true);
@@ -240,6 +245,9 @@ export function App() {
               const meta = f.isHtml
                 ? parseHtmlWithMeta(raw).meta
                 : parseMarkdownWithFrontmatter(raw).meta;
+              if (f.modifiedTime) {
+                metaScannedTimeRef.current[f.id] = f.modifiedTime;
+              }
               return [f.id, meta] as const;
             } catch {
               return [f.id, {}] as const;
@@ -261,7 +269,9 @@ export function App() {
         setStatusBanner(null);
       }
       try {
-        const map = await driveApi.ensureParaFolders(accessToken);
+        const map =
+          folderMapRef.current ?? (await driveApi.ensureParaFolders(accessToken));
+        folderMapRef.current = map;
         setFolderMap(map);
         const results = await Promise.all(
           PARA_BUCKETS.map((b) =>
@@ -454,6 +464,8 @@ export function App() {
     setSecurityFileId(undefined);
     setIsResettingSecurity(false);
     setFolderMap(null);
+    folderMapRef.current = null;
+    metaScannedTimeRef.current = {};
     setFiles([]);
     setActiveFile(null);
   };
@@ -645,18 +657,18 @@ export function App() {
     }
   }, [token, isSyncingDrive, saveCurrentNote, loadWorkspace]);
 
-  // 自動儲存（停止輸入 2 秒後自動同步上 Google 雲端硬碟）
+  // 自動儲存（停止輸入 0.8 秒後自動同步上 Google 雲端硬碟）
   useEffect(() => {
     if (!token || !autoSyncEnabled || !isDirty || isSaving || !activeFile) {
       return;
     }
     const timer = window.setTimeout(() => {
       void saveCurrentNote();
-    }, 2000);
+    }, 800);
     return () => window.clearTimeout(timer);
   }, [token, autoSyncEnabled, isDirty, isSaving, activeFile, noteMeta, noteBody, saveCurrentNote]);
 
-  // 自動拉取同步：視窗切回焦點時 + 每 30 秒定期背景同步（讓 localhost 與線上雲端平台即時保持一致）
+  // 自動拉取同步：視窗切回焦點時 + 每 15 秒定期背景同步（讓 localhost 與線上雲端平台即時保持一致）
   useEffect(() => {
     if (!token || !autoSyncEnabled || !isUnlocked || isResettingSecurity) return;
 
@@ -666,7 +678,7 @@ export function App() {
       }
     };
 
-    const intervalId = window.setInterval(triggerPull, 30_000);
+    const intervalId = window.setInterval(triggerPull, 15_000);
     window.addEventListener('focus', triggerPull);
     document.addEventListener('visibilitychange', triggerPull);
 
