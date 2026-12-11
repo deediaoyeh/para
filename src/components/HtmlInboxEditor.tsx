@@ -210,6 +210,11 @@ export function HtmlInboxEditor({
 
   const tokenRef = useRef(token);
   tokenRef.current = token;
+  const allFilesRef = useRef(allFiles);
+  allFilesRef.current = allFiles;
+  const onOpenFileRef = useRef(onOpenFile);
+  onOpenFileRef.current = onOpenFile;
+  const savedSelectionRef = useRef<{ from: number; to: number } | null>(null);
 
   const editor = useEditor({
     extensions: [
@@ -249,12 +254,16 @@ export function HtmlInboxEditor({
       },
       handleClick: (_view, _pos, event) => {
         const target = event.target as HTMLElement | null;
-        const noteLink = target?.closest<HTMLElement>('[data-para-note-id]');
+        const noteLink =
+          target?.closest<HTMLElement>('[data-para-note-id]') ||
+          target?.closest<HTMLAnchorElement>('a[href^="#para-note-"]');
         if (noteLink) {
           event.preventDefault();
-          const noteId = noteLink.getAttribute('data-para-note-id');
-          const targetFile = allFiles.find((f) => f.id === noteId);
-          if (targetFile) onOpenFile(targetFile);
+          const noteId =
+            noteLink.getAttribute('data-para-note-id') ||
+            (noteLink.getAttribute('href') || '').replace(/^#para-note-/, '');
+          const targetFile = allFilesRef.current.find((f) => f.id === noteId);
+          if (targetFile) onOpenFileRef.current(targetFile);
           return true;
         }
         return false;
@@ -368,7 +377,8 @@ export function HtmlInboxEditor({
   };
 
   const handleInsertBidirectionalLink = async (targetFile: ParaDriveFile) => {
-    const label = escapeHtml(stripFileExtension(targetFile.name));
+    const plainLabel = stripFileExtension(targetFile.name);
+    const label = escapeHtml(plainLabel);
     const bucketLabel =
       targetFile.bucket === 'projects'
         ? '專案'
@@ -384,7 +394,35 @@ export function HtmlInboxEditor({
     if (showSource) {
       onChangeHtml(`${html}\n<p>${inlineSnippet}</p>`);
     } else if (editor) {
-      editor.chain().focus().insertContent(inlineSnippet).run();
+      const savedSel = savedSelectionRef.current;
+      const chain = editor.chain().focus();
+      if (savedSel) {
+        const maxPos = editor.state.doc.content.size;
+        chain.setTextSelection({
+          from: Math.min(savedSel.from, maxPos),
+          to: Math.min(savedSel.to, maxPos),
+        });
+      }
+      chain
+        .insertContent([
+          {
+            type: 'text',
+            text: `🔗 [${bucketLabel}] ${plainLabel}`,
+            marks: [
+              {
+                type: 'link',
+                attrs: {
+                  href: `#para-note-${targetFile.id}`,
+                  'data-para-note-id': targetFile.id,
+                  class: 'text-amber-700 underline cursor-pointer font-medium',
+                },
+              },
+            ],
+          },
+          { type: 'text', text: ' ' },
+        ])
+        .run();
+      savedSelectionRef.current = null;
     }
 
     setShowResourcePicker(false);
@@ -1248,6 +1286,14 @@ export function HtmlInboxEditor({
               <>
                 <button
                   type="button"
+                  onMouseDown={() => {
+                    if (editor && !showResourcePicker) {
+                      savedSelectionRef.current = {
+                        from: editor.state.selection.from,
+                        to: editor.state.selection.to,
+                      };
+                    }
+                  }}
                   onClick={() => setShowResourcePicker((prev) => !prev)}
                   className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium bg-white border border-stone-200 hover:border-amber-500 text-stone-700 cursor-pointer"
                   title="建立跨分類雙向關聯（專案 / 領域 / 資源 / 封存），並於游標處插入連結"
