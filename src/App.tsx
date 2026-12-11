@@ -61,6 +61,7 @@ import {
 import { LoginScreen } from './components/LoginScreen';
 import { SecurityGate } from './components/SecurityGate';
 import { PublicShareView } from './components/PublicShareView';
+import { ItemLockScreen } from './components/ItemLockScreen';
 import { BackupHelpModal } from './components/BackupHelpModal';
 import { NoteEditor } from './components/NoteEditor';
 import { HtmlInboxEditor } from './components/HtmlInboxEditor';
@@ -148,6 +149,47 @@ export function App() {
   });
   const [lastSyncedAt, setLastSyncedAt] = useState<Date | null>(null);
   const [syncTick, setSyncTick] = useState(0);
+  const [unlockedItemIds, setUnlockedItemIds] = useState<Set<string>>(() => {
+    try {
+      const raw = sessionStorage.getItem('para_unlocked_items');
+      const arr = raw ? (JSON.parse(raw) as string[]) : [];
+      return new Set(Array.isArray(arr) ? arr : []);
+    } catch {
+      return new Set();
+    }
+  });
+
+  const markItemUnlocked = useCallback((id: string) => {
+    setUnlockedItemIds((prev) => {
+      const next = new Set(prev);
+      next.add(id);
+      try {
+        sessionStorage.setItem('para_unlocked_items', JSON.stringify([...next]));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  }, []);
+
+  const lockItem = useCallback((id: string) => {
+    setUnlockedItemIds((prev) => {
+      const next = new Set(prev);
+      next.delete(id);
+      try {
+        sessionStorage.setItem('para_unlocked_items', JSON.stringify([...next]));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  }, []);
+
+  const isActiveFileLocked = Boolean(
+    activeFile &&
+      noteMeta.lockPasswordHash &&
+      !unlockedItemIds.has(activeFile.id)
+  );
   const activeFileRef = useRef<ParaDriveFile | null>(null);
   const isDirtyRef = useRef(false);
   const isSavingRef = useRef(false);
@@ -1890,11 +1932,22 @@ export function App() {
                           >
                             <div className="flex items-center justify-between gap-1.5">
                               <div
-                                className={`text-xs font-medium truncate ${
+                                className={`text-xs font-medium truncate flex items-center gap-1 ${
                                   isActive ? 'text-amber-950' : 'text-stone-800'
                                 }`}
                               >
-                                {stripFileExtension(file.name)}
+                                {fMeta?.lockPasswordHash && (
+                                  <Lock
+                                    className={`w-3 h-3 shrink-0 ${
+                                      unlockedItemIds.has(file.id)
+                                        ? 'text-stone-400'
+                                        : 'text-amber-700'
+                                    }`}
+                                  />
+                                )}
+                                <span className="truncate">
+                                  {stripFileExtension(file.name)}
+                                </span>
                               </div>
                               <div className="flex items-center gap-1 shrink-0">
                                 {children.length > 0 && (
@@ -1971,7 +2024,21 @@ export function App() {
                 mobilePane === 'editor' ? 'flex' : 'hidden lg:flex'
               }`}
             >
-              {activeFile?.bucket === 'projects' && (
+              {isActiveFileLocked && activeFile ? (
+                <ItemLockScreen
+                  title={stripFileExtension(activeFile.name)}
+                  bucketLabel={
+                    PARA_BUCKETS.find((b) => b.key === activeFile.bucket)?.label ||
+                    '項目'
+                  }
+                  passwordHash={noteMeta.lockPasswordHash || ''}
+                  passwordSalt={noteMeta.lockPasswordSalt || ''}
+                  onUnlocked={() => markItemUnlocked(activeFile.id)}
+                  onBackMobile={() => setMobilePane('list')}
+                />
+              ) : (
+                <>
+                  {activeFile?.bucket === 'projects' && (
                 <div className="px-4 py-1.5 bg-stone-50 border-b border-stone-200 flex items-center gap-1.5">
                   <button
                     type="button"
@@ -2041,6 +2108,12 @@ export function App() {
                   onCreateProjectFromArea={handleCreateProjectFromArea}
                   onTogglePublicShare={handleTogglePublicShare}
                   onFinishAndExportObsidian={handleFinishAndExportObsidian}
+                  onLockItem={
+                    activeFile ? () => lockItem(activeFile.id) : undefined
+                  }
+                  onMarkItemUnlocked={
+                    activeFile ? () => markItemUnlocked(activeFile.id) : undefined
+                  }
                   onError={handleApiError}
                 />
               ) : (
@@ -2070,7 +2143,15 @@ export function App() {
                   onCreateProjectFromArea={handleCreateProjectFromArea}
                   onTogglePublicShare={handleTogglePublicShare}
                   onFinishAndExportObsidian={handleFinishAndExportObsidian}
+                  onLockItem={
+                    activeFile ? () => lockItem(activeFile.id) : undefined
+                  }
+                  onMarkItemUnlocked={
+                    activeFile ? () => markItemUnlocked(activeFile.id) : undefined
+                  }
                 />
+              )}
+                </>
               )}
             </div>
           </>
@@ -2096,9 +2177,9 @@ export function App() {
             <TasksCalendarPanel
               token={token}
               syncTick={syncTick}
-              activeFile={activeFile}
-              meta={noteMeta}
-              noteBody={noteBody}
+              activeFile={isActiveFileLocked ? null : activeFile}
+              meta={isActiveFileLocked ? {} : noteMeta}
+              noteBody={isActiveFileLocked ? '' : noteBody}
               allFiles={files}
               metaMap={metaMap}
               onOpenFile={(f) => {

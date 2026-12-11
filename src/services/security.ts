@@ -379,3 +379,40 @@ export function recordAuthFailure(): LockoutState {
 export function resetAuthFailures(): void {
   localStorage.removeItem(LOCKOUT_KEY);
 }
+
+// ── 單一項目進入密碼保護（專案 / 領域 / 資源） ──
+const ITEM_LOCK_ITERATIONS = 100_000;
+
+export async function createItemLockCredentials(password: string): Promise<{
+  lockPasswordHash: string;
+  lockPasswordSalt: string;
+}> {
+  const saltHex = bytesToHex(randomBytes(16));
+  const rawHash = await derivePbkdf2Raw(
+    password,
+    saltHex,
+    ITEM_LOCK_ITERATIONS
+  );
+  return {
+    lockPasswordHash: bytesToHex(rawHash),
+    lockPasswordSalt: saltHex,
+  };
+}
+
+export async function verifyItemLockPassword(
+  password: string,
+  hashHex: string,
+  saltHex: string
+): Promise<boolean> {
+  if (!password || !hashHex || !saltHex) return false;
+  try {
+    const rawHash = await derivePbkdf2Raw(
+      password,
+      saltHex,
+      ITEM_LOCK_ITERATIONS
+    );
+    return constantTimeEqual(bytesToHex(rawHash), hashHex);
+  } catch {
+    return false;
+  }
+}

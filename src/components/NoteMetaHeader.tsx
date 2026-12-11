@@ -14,11 +14,13 @@ import {
   FolderTree,
   GitBranch,
   Globe,
+  KeyRound,
   Lock,
   Pencil,
   Plus,
   RotateCcw,
   Share2,
+  ShieldCheck,
   Tag,
   Trash2,
   X,
@@ -42,6 +44,10 @@ import {
   pickObsidianVaultDirectory,
   supportsDirectoryPicker,
 } from '../services/obsidianExport';
+import {
+  createItemLockCredentials,
+  verifyItemLockPassword,
+} from '../services/security';
 
 interface NoteMetaHeaderProps {
   file: ParaDriveFile;
@@ -64,6 +70,8 @@ interface NoteMetaHeaderProps {
   onFinishAndExportObsidian?: (
     onProgress: (msg: string) => void
   ) => Promise<void>;
+  onLockItem?: () => void;
+  onMarkItemUnlocked?: () => void;
 }
 
 export function NoteMetaHeader({
@@ -79,6 +87,8 @@ export function NoteMetaHeader({
   onCreateProjectFromArea,
   onTogglePublicShare,
   onFinishAndExportObsidian,
+  onLockItem,
+  onMarkItemUnlocked,
 }: NoteMetaHeaderProps) {
   const [tagInput, setTagInput] = useState('');
   const [editingTag, setEditingTag] = useState<string | null>(null);
@@ -96,6 +106,14 @@ export function NoteMetaHeader({
   const [copiedShareLink, setCopiedShareLink] = useState(false);
   const [isExportingObsidian, setIsExportingObsidian] = useState(false);
   const [exportObsidianProgress, setExportObsidianProgress] = useState('');
+  const [lockMode, setLockMode] = useState<'idle' | 'set' | 'change' | 'remove'>(
+    'idle'
+  );
+  const [lockOldPwd, setLockOldPwd] = useState('');
+  const [lockNewPwd, setLockNewPwd] = useState('');
+  const [lockConfirmPwd, setLockConfirmPwd] = useState('');
+  const [lockError, setLockError] = useState('');
+  const [isSavingLock, setIsSavingLock] = useState(false);
 
   const shareUrl = `${window.location.origin}${window.location.pathname}?share=${encodeURIComponent(file.id)}`;
 
@@ -871,6 +889,194 @@ export function NoteMetaHeader({
                 : '開放唯讀分享'}
             </button>
           </div>
+        </div>
+      )}
+
+      {/* 項目進入密碼保護（專案 / 領域 / 資源皆可設定） */}
+      {(file.bucket === 'projects' ||
+        file.bucket === 'areas' ||
+        file.bucket === 'resources') && (
+        <div
+          className={`px-3 py-2 rounded-lg border text-xs space-y-2 ${
+            meta.lockPasswordHash
+              ? 'bg-amber-50/70 border-amber-200 text-amber-950'
+              : 'bg-stone-50 border-stone-200 text-stone-700'
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              {meta.lockPasswordHash ? (
+                <ShieldCheck className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+              ) : (
+                <KeyRound className="w-3.5 h-3.5 text-stone-400 shrink-0" />
+              )}
+              <span className="font-medium">
+                {meta.lockPasswordHash
+                  ? '已啟用項目進入密碼保護'
+                  : '未設定進入密碼（開放直接閱讀）'}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              {meta.lockPasswordHash ? (
+                <>
+                  {onLockItem && (
+                    <button
+                      type="button"
+                      onClick={onLockItem}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded bg-white border border-amber-300 hover:bg-amber-100 text-amber-900 font-medium cursor-pointer"
+                    >
+                      <Lock className="w-3 h-3" />
+                      立即上鎖
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLockMode(lockMode === 'change' ? 'idle' : 'change');
+                      setLockOldPwd('');
+                      setLockNewPwd('');
+                      setLockConfirmPwd('');
+                      setLockError('');
+                    }}
+                    className="px-2 py-1 rounded bg-white border border-stone-300 hover:bg-stone-100 text-stone-700 cursor-pointer"
+                  >
+                    變更密碼
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLockMode(lockMode === 'remove' ? 'idle' : 'remove');
+                      setLockOldPwd('');
+                      setLockError('');
+                    }}
+                    className="px-2 py-1 rounded bg-white border border-stone-300 hover:bg-red-50 hover:text-red-700 hover:border-red-200 text-stone-700 cursor-pointer"
+                  >
+                    移除密碼
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLockMode(lockMode === 'set' ? 'idle' : 'set');
+                    setLockNewPwd('');
+                    setLockConfirmPwd('');
+                    setLockError('');
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-stone-900 hover:bg-stone-800 text-white font-medium cursor-pointer"
+                >
+                  <KeyRound className="w-3 h-3" />
+                  設定進入密碼
+                </button>
+              )}
+            </div>
+          </div>
+
+          {lockMode !== 'idle' && (
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setLockError('');
+                setIsSavingLock(true);
+                try {
+                  if (lockMode === 'change' || lockMode === 'remove') {
+                    const ok = await verifyItemLockPassword(
+                      lockOldPwd,
+                      meta.lockPasswordHash || '',
+                      meta.lockPasswordSalt || ''
+                    );
+                    if (!ok) {
+                      setLockError('目前密碼不正確');
+                      return;
+                    }
+                  }
+                  if (lockMode === 'remove') {
+                    onChangeMeta({
+                      lockPasswordHash: undefined,
+                      lockPasswordSalt: undefined,
+                    });
+                    setLockMode('idle');
+                    return;
+                  }
+                  if (lockNewPwd.trim().length < 4) {
+                    setLockError('新密碼長度至少需 4 個字元');
+                    return;
+                  }
+                  if (lockNewPwd !== lockConfirmPwd) {
+                    setLockError('兩次輸入的新密碼不一致');
+                    return;
+                  }
+                  const creds = await createItemLockCredentials(lockNewPwd);
+                  onChangeMeta(creds);
+                  onMarkItemUnlocked?.();
+                  setLockMode('idle');
+                  setLockOldPwd('');
+                  setLockNewPwd('');
+                  setLockConfirmPwd('');
+                } finally {
+                  setIsSavingLock(false);
+                }
+              }}
+              className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-black/10"
+            >
+              {(lockMode === 'change' || lockMode === 'remove') && (
+                <input
+                  type="password"
+                  value={lockOldPwd}
+                  onChange={(e) => setLockOldPwd(e.target.value)}
+                  placeholder="輸入目前密碼"
+                  autoFocus
+                  className="px-2 py-1 bg-white border border-stone-300 rounded text-xs w-36 focus:outline-none focus:border-amber-600"
+                />
+              )}
+              {(lockMode === 'set' || lockMode === 'change') && (
+                <>
+                  <input
+                    type="password"
+                    value={lockNewPwd}
+                    onChange={(e) => setLockNewPwd(e.target.value)}
+                    placeholder="設定新密碼（至少 4 碼）"
+                    autoFocus={lockMode === 'set'}
+                    className="px-2 py-1 bg-white border border-stone-300 rounded text-xs w-40 focus:outline-none focus:border-amber-600"
+                  />
+                  <input
+                    type="password"
+                    value={lockConfirmPwd}
+                    onChange={(e) => setLockConfirmPwd(e.target.value)}
+                    placeholder="再次確認密碼"
+                    className="px-2 py-1 bg-white border border-stone-300 rounded text-xs w-36 focus:outline-none focus:border-amber-600"
+                  />
+                </>
+              )}
+              <button
+                type="submit"
+                disabled={isSavingLock}
+                className="px-2.5 py-1 rounded bg-stone-900 hover:bg-stone-800 text-white font-medium cursor-pointer disabled:opacity-50"
+              >
+                {isSavingLock
+                  ? '處理中...'
+                  : lockMode === 'remove'
+                  ? '確認移除'
+                  : '確認儲存'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setLockMode('idle');
+                  setLockError('');
+                }}
+                className="px-2 py-1 text-stone-500 hover:text-stone-800 cursor-pointer"
+              >
+                取消
+              </button>
+              {lockError && (
+                <span className="text-[11px] text-red-600 font-medium w-full">
+                  {lockError}
+                </span>
+              )}
+            </form>
+          )}
         </div>
       )}
 

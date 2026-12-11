@@ -66,6 +66,8 @@ export interface ParaNoteMeta {
   attachments?: NoteAttachmentItem[];
   memos?: ProjectMemoCard[];
   isPublicShared?: boolean;
+  lockPasswordHash?: string;
+  lockPasswordSalt?: string;
   taskListId?: string;
   calendarEventId?: string;
   tags?: string[];

@@ -51,6 +51,8 @@ interface NoteEditorProps {
   onFinishAndExportObsidian?: (
     onProgress: (msg: string) => void
   ) => Promise<void>;
+  onLockItem?: () => void;
+  onMarkItemUnlocked?: () => void;
 }
 
 type ViewMode = 'edit' | 'split' | 'preview';
@@ -75,6 +77,8 @@ export function NoteEditor({
   onCreateProjectFromArea,
   onTogglePublicShare,
   onFinishAndExportObsidian,
+  onLockItem,
+  onMarkItemUnlocked,
 }: NoteEditorProps) {
   const [viewMode, setViewMode] = useState<ViewMode>(() =>
     window.innerWidth < 1024 ? 'preview' : 'split'
@@ -219,6 +223,8 @@ export function NoteEditor({
             onCreateProjectFromArea={onCreateProjectFromArea}
             onTogglePublicShare={onTogglePublicShare}
             onFinishAndExportObsidian={onFinishAndExportObsidian}
+            onLockItem={onLockItem}
+            onMarkItemUnlocked={onMarkItemUnlocked}
           />
         </div>
 

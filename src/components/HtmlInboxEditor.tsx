@@ -109,6 +109,8 @@ interface HtmlInboxEditorProps {
   onFinishAndExportObsidian?: (
     onProgress: (msg: string) => void
   ) => Promise<void>;
+  onLockItem?: () => void;
+  onMarkItemUnlocked?: () => void;
   onError: (err: unknown) => void;
 }
 
@@ -154,6 +156,8 @@ export function HtmlInboxEditor({
   onCreateProjectFromArea,
   onTogglePublicShare,
   onFinishAndExportObsidian,
+  onLockItem,
+  onMarkItemUnlocked,
   onError,
 }: HtmlInboxEditorProps) {
   const imageInputRef = useRef<HTMLInputElement>(null);
@@ -672,6 +676,8 @@ export function HtmlInboxEditor({
               onCreateProjectFromArea={onCreateProjectFromArea}
               onTogglePublicShare={onTogglePublicShare}
               onFinishAndExportObsidian={onFinishAndExportObsidian}
+              onLockItem={onLockItem}
+              onMarkItemUnlocked={onMarkItemUnlocked}
             />
           )}
         </div>
