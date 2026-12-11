@@ -2062,6 +2062,7 @@ export function App() {
               onDeleteDriveAsset={handleDeleteDriveAssetFromSidebar}
               onMoveDriveAsset={handleMoveDriveAssetToNote}
               onUpdateMeta={handleUpdateMetaAndSave}
+              onUpdateSpecificFileMeta={handleUpdateSpecificFileMeta}
               onTasksProgressChange={handleTasksProgressChange}
               onTasksLoaded={setActiveProjectTasks}
               onAuthError={handleApiError}
