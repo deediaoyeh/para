@@ -602,15 +602,49 @@ export async function setDriveFilePublicReadable(
 
 export async function readPublicDriveFile(
   fileId: string,
-  apiKey: string
+  apiKey: string,
+  fallbackToken?: string | null
 ): Promise<{ name: string; mimeType: string; modifiedTime?: string; raw: string }> {
   const keyParam = `key=${encodeURIComponent(apiKey)}`;
-  const [metaRes, mediaRes] = await Promise.all([
-    fetch(
-      `${DRIVE_API}/files/${encodeURIComponent(fileId)}?fields=name,mimeType,modifiedTime&${keyParam}`
-    ),
-    fetch(`${DRIVE_API}/files/${encodeURIComponent(fileId)}?alt=media&${keyParam}`),
-  ]);
+  const metaUrl = `${DRIVE_API}/files/${encodeURIComponent(fileId)}?fields=name,mimeType,modifiedTime&${keyParam}`;
+  const mediaUrl = `${DRIVE_API}/files/${encodeURIComponent(fileId)}?alt=media&${keyParam}`;
+
+  const fetchWithRetry = async (url: string, headers?: Record<string, string>) => {
+    let lastErr: unknown;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        return await fetch(url, headers ? { headers } : undefined);
+      } catch (err) {
+        lastErr = err;
+        await new Promise((r) => setTimeout(r, 350));
+      }
+    }
+    throw lastErr;
+  };
+
+  let metaRes: Response;
+  let mediaRes: Response;
+  try {
+    [metaRes, mediaRes] = await Promise.all([
+      fetchWithRetry(metaUrl),
+      fetchWithRetry(mediaUrl),
+    ]);
+  } catch (err) {
+    if (fallbackToken) {
+      const authHeaders = { Authorization: `Bearer ${fallbackToken}` };
+      [metaRes, mediaRes] = await Promise.all([
+        fetch(`${DRIVE_API}/files/${encodeURIComponent(fileId)}?fields=name,mimeType,modifiedTime`, {
+          headers: authHeaders,
+        }),
+        fetch(`${DRIVE_API}/files/${encodeURIComponent(fileId)}?alt=media`, {
+          headers: authHeaders,
+        }),
+      ]);
+    } else {
+      const msg = err instanceof Error ? err.message : '網路連線失敗';
+      throw new Error(`讀取公開專案失敗：${msg}（請確認網路或暫時關閉廣告/追蹤阻擋器後重試）`);
+    }
+  }
 
   if (!metaRes.ok || !mediaRes.ok) {
     const code = !metaRes.ok ? metaRes.status : mediaRes.status;

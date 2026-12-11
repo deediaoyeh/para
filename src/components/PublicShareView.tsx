@@ -21,6 +21,7 @@ import {
   fetchPublicDriveImageBlobUrl,
   readPublicDriveFile,
 } from '../services/googleDrive';
+import { getStoredToken } from '../services/googleAuth';
 import {
   ImageLightboxModal,
   downloadImageFile,
@@ -109,7 +110,7 @@ export function PublicShareView({ fileId, apiKey }: PublicShareViewProps) {
       return;
     }
 
-    readPublicDriveFile(fileId, apiKey)
+    readPublicDriveFile(fileId, apiKey, getStoredToken())
       .then(async (res) => {
         if (cancelled) return;
         const htmlFlag =
