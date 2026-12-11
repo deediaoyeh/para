@@ -404,14 +404,28 @@ export function HtmlInboxEditor({
         `${html}\n<div data-para-table="true" data-table-id="${cloned.id}" data-table-payload="${payload}"></div>`
       );
     } else if (editor) {
-      editor
-        .chain()
-        .focus()
-        .insertContent({
-          type: 'notionDataTable',
-          attrs: { tableId: cloned.id, payload },
-        })
-        .run();
+      const savedSel = savedSelectionRef.current;
+      const maxPos = editor.state.doc.content.size;
+      const nodeSpec = {
+        type: 'notionDataTable',
+        attrs: { tableId: cloned.id, payload },
+      };
+      let ok = false;
+      if (savedSel) {
+        ok = editor
+          .chain()
+          .focus()
+          .setTextSelection({
+            from: Math.max(0, Math.min(savedSel.from, maxPos)),
+            to: Math.max(0, Math.min(savedSel.to, maxPos)),
+          })
+          .insertContent(nodeSpec)
+          .run();
+      }
+      if (!ok) {
+        editor.chain().focus('end').insertContent(nodeSpec).run();
+      }
+      savedSelectionRef.current = null;
     }
     setShowTablePicker(false);
   };
@@ -984,7 +998,7 @@ export function HtmlInboxEditor({
 
       {/* Full HTML Rich Editor Toolbar (hidden in Reading Mode for maximum mobile screen space) */}
       {!isReadingMode && (
-        <div className="px-3 sm:px-4 py-2 border-b border-stone-200 bg-stone-50/80 flex flex-nowrap overflow-x-auto sm:flex-wrap items-center gap-1 [&>*]:shrink-0">
+        <div className="px-3 sm:px-4 py-2 border-b border-stone-200 bg-stone-50/80 flex flex-nowrap overflow-x-auto sm:overflow-visible sm:flex-wrap items-center gap-1 [&>*]:shrink-0">
         {!showSource && editor && (
           <>
             {/* Undo / Redo */}
@@ -1337,6 +1351,14 @@ export function HtmlInboxEditor({
         <div className="relative">
           <button
             type="button"
+            onMouseDown={() => {
+              if (editor && !showTablePicker) {
+                savedSelectionRef.current = {
+                  from: editor.state.selection.from,
+                  to: editor.state.selection.to,
+                };
+              }
+            }}
             onClick={() => setShowTablePicker((prev) => !prev)}
             className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium bg-white border border-stone-200 hover:border-stone-400 text-stone-700 cursor-pointer"
             title="插入 Notion 風格互動資料表或引用其他筆記的資料表"
@@ -1345,73 +1367,95 @@ export function HtmlInboxEditor({
             範例資料表
           </button>
           {showTablePicker && (
-            <div className="absolute left-0 top-full mt-1 z-30 w-72 bg-white border border-stone-200 rounded-xl shadow-lg p-2.5 space-y-2 text-xs">
-              <div className="text-[10px] font-semibold text-stone-400 px-1">
-                內建範本
-              </div>
-              <button
-                type="button"
-                onClick={() =>
-                  handleInsertNotionTable(createWorkshopScheduleExampleTable())
-                }
-                className="w-full text-left px-2.5 py-2 rounded-lg bg-[#FAF9F6] border border-[#E6E2DA] hover:border-stone-400 text-stone-800 cursor-pointer space-y-0.5"
+            <div
+              className="fixed inset-0 z-50 bg-stone-900/25 backdrop-blur-[1px] flex items-center justify-center p-4"
+              onClick={() => setShowTablePicker(false)}
+            >
+              <div
+                className="w-full max-w-sm bg-white border border-stone-200 rounded-2xl shadow-xl p-3.5 space-y-2.5 text-xs"
+                onClick={(e) => e.stopPropagation()}
               >
-                <div className="font-semibold">🧨 研習時程安排（Notion 範例）</div>
-                <div className="text-[10px] text-stone-500">
-                  含研習時間、完成檢核、時數加總、準備度與多視圖
+                <div className="flex items-center justify-between pb-1.5 border-b border-stone-100">
+                  <span className="font-bold text-stone-800 flex items-center gap-1.5">
+                    <Table2 className="w-4 h-4 text-stone-600" />
+                    插入或引用 Notion 資料表
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowTablePicker(false)}
+                    className="p-1 rounded-md text-stone-400 hover:text-stone-700 hover:bg-stone-100 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
                 </div>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleInsertNotionTable(createBlankNotionTable())}
-                className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-stone-100 text-stone-700 cursor-pointer font-medium"
-              >
-                ＋ 建立空白資料表
-              </button>
 
-              {(() => {
-                const otherTables: {
-                  noteName: string;
-                  table: NotionTableData;
-                }[] = [];
-                allFiles.forEach((f) => {
-                  const tables = metaMap[f.id]?.dataTables;
-                  if (!tables) return;
-                  Object.values(tables).forEach((tbl) => {
-                    if (tbl && tbl.title) {
-                      otherTables.push({
-                        noteName: stripFileExtension(f.name),
-                        table: tbl,
-                      });
-                    }
-                  });
-                });
-                if (otherTables.length === 0) return null;
-                return (
-                  <div className="pt-1.5 border-t border-stone-100 space-y-1">
-                    <div className="text-[10px] font-semibold text-stone-400 px-1">
-                      引用現有筆記資料表（{otherTables.length}）
-                    </div>
-                    <div className="max-h-36 overflow-y-auto divide-y divide-stone-100">
-                      {otherTables.map((item) => (
-                        <button
-                          key={item.table.id}
-                          type="button"
-                          onClick={() => handleInsertNotionTable(item.table)}
-                          className="w-full text-left px-2 py-1.5 hover:bg-stone-50 rounded cursor-pointer"
-                        >
-                          <div className="font-medium text-stone-800 truncate">
-                            {item.table.title}
-                          </div>
-                          <div className="text-[10px] text-stone-400 truncate">
-                            來源：{item.noteName}（{item.table.rows.length} 筆）
-                          </div>
-                        </button>
-                      ))}
-                    </div>
+                <div className="text-[10px] font-semibold text-stone-400 px-1">
+                  內建範本
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleInsertNotionTable(createWorkshopScheduleExampleTable())
+                  }
+                  className="w-full text-left px-3 py-2.5 rounded-xl bg-[#FAF9F6] border border-[#E6E2DA] hover:border-stone-400 text-stone-800 cursor-pointer space-y-0.5"
+                >
+                  <div className="font-semibold">🧨 研習時程安排（Notion 範例）</div>
+                  <div className="text-[11px] text-stone-500">
+                    含研習時間、完成檢核、時數加總、準備度與多視圖
                   </div>
-                );
-              })()}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleInsertNotionTable(createBlankNotionTable())}
+                  className="w-full text-left px-3 py-2 rounded-xl border border-stone-200 hover:bg-stone-50 text-stone-700 cursor-pointer font-medium"
+                >
+                  ＋ 建立空白資料表
+                </button>
+
+                {(() => {
+                  const otherTables: {
+                    noteName: string;
+                    table: NotionTableData;
+                  }[] = [];
+                  allFiles.forEach((f) => {
+                    const tables = metaMap[f.id]?.dataTables;
+                    if (!tables) return;
+                    Object.values(tables).forEach((tbl) => {
+                      if (tbl && tbl.title) {
+                        otherTables.push({
+                          noteName: stripFileExtension(f.name),
+                          table: tbl,
+                        });
+                      }
+                    });
+                  });
+                  if (otherTables.length === 0) return null;
+                  return (
+                    <div className="pt-2 border-t border-stone-100 space-y-1.5">
+                      <div className="text-[10px] font-semibold text-stone-400 px-1">
+                        引用現有筆記資料表（{otherTables.length}）
+                      </div>
+                      <div className="max-h-44 overflow-y-auto divide-y divide-stone-100">
+                        {otherTables.map((item) => (
+                          <button
+                            key={item.table.id}
+                            type="button"
+                            onClick={() => handleInsertNotionTable(item.table)}
+                            className="w-full text-left px-2.5 py-2 hover:bg-stone-50 rounded-lg cursor-pointer"
+                          >
+                            <div className="font-medium text-stone-800 truncate">
+                              {item.table.title}
+                            </div>
+                            <div className="text-[10px] text-stone-400 truncate">
+                              來源：{item.noteName}（{item.table.rows.length} 筆）
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })()}
+              </div>
             </div>
           )}
         </div>
@@ -1468,7 +1512,27 @@ export function HtmlInboxEditor({
                   雙向關聯{linkedItems.length > 0 ? ` (${linkedItems.length})` : ''}
                 </button>
                 {showResourcePicker && (
-                  <div className="absolute left-0 top-full mt-1 z-30 w-72 bg-white border border-stone-200 rounded-xl shadow-lg p-2.5 space-y-2">
+                  <div
+                    className="fixed inset-0 z-50 bg-stone-900/25 backdrop-blur-[1px] flex items-center justify-center p-4"
+                    onClick={() => setShowResourcePicker(false)}
+                  >
+                    <div
+                      className="w-full max-w-sm bg-white border border-stone-200 rounded-2xl shadow-xl p-3.5 space-y-2.5"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <div className="flex items-center justify-between pb-1.5 border-b border-stone-100 text-xs">
+                        <span className="font-bold text-stone-800 flex items-center gap-1.5">
+                          <Link2 className="w-3.5 h-3.5 text-amber-700" />
+                          雙向關聯（選擇後於游標插入連結）
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setShowResourcePicker(false)}
+                          className="p-1 rounded-md text-stone-400 hover:text-stone-700 hover:bg-stone-100 cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     {linkedItems.length > 0 && (
                       <div className="space-y-1 pb-1.5 border-b border-stone-100">
                         <div className="text-[10px] font-semibold text-stone-400">
@@ -1558,6 +1622,7 @@ export function HtmlInboxEditor({
                           );
                         })
                       )}
+                    </div>
                     </div>
                   </div>
                 )}
