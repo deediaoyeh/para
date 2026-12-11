@@ -105,8 +105,6 @@ export function TasksCalendarPanel({
   const [editTaskDue, setEditTaskDue] = useState('');
   const [movingTaskId, setMovingTaskId] = useState<string | null>(null);
   const [moveTargetListId, setMoveTargetListId] = useState('');
-  const [linkTargetNoteId, setLinkTargetNoteId] = useState('');
-  const [isLinkingNote, setIsLinkingNote] = useState(false);
 
   const assets = useMemo(() => {
     if (!activeFile) {
@@ -459,139 +457,110 @@ export function TasksCalendarPanel({
 
         <select
           value={selectedListId}
-          onChange={(e) => setSelectedListId(e.target.value)}
-          className="w-full text-xs border border-stone-200 rounded-lg px-2.5 py-1.5 mb-2 bg-stone-50 text-stone-700 focus:outline-none focus:border-amber-600"
+          onChange={async (e) => {
+            const val = e.target.value;
+            if (!val.startsWith('note:')) {
+              setSelectedListId(val);
+              return;
+            }
+            const noteId = val.slice(5);
+            const targetFile = allFiles.find((f) => f.id === noteId);
+            if (!targetFile) return;
+
+            const existingListId =
+              targetFile.id === activeFile?.id
+                ? meta.taskListId
+                : metaMap[targetFile.id]?.taskListId;
+            if (
+              existingListId &&
+              taskLists.some((l) => l.id === existingListId)
+            ) {
+              setSelectedListId(existingListId);
+              return;
+            }
+
+            const cleanName = stripFileExtension(targetFile.name);
+            const prefix =
+              targetFile.bucket === 'projects'
+                ? '[專案]'
+                : targetFile.bucket === 'areas'
+                ? '[領域]'
+                : '[資源]';
+            const expectedTitle = `${prefix} ${cleanName}`;
+
+            // 若 Google Tasks 已有同名清單則直接沿用，否則建立新清單並綁定
+            const matchedList = taskLists.find(
+              (l) => l.title.trim() === expectedTitle
+            );
+            try {
+              const targetList =
+                matchedList ??
+                (await tasksApi.createTaskList(token, expectedTitle));
+              if (!matchedList) {
+                setTaskLists((prev) => [...prev, targetList]);
+              }
+              setSelectedListId(targetList.id);
+              if (targetFile.id === activeFile?.id) {
+                await onUpdateMeta({ taskListId: targetList.id });
+              } else if (onUpdateSpecificFileMeta) {
+                await onUpdateSpecificFileMeta(targetFile, {
+                  taskListId: targetList.id,
+                });
+              }
+            } catch (err) {
+              onAuthError(err);
+            }
+          }}
+          className="w-full text-xs border border-stone-200 rounded-lg px-2.5 py-1.5 mb-3 bg-stone-50 text-stone-700 focus:outline-none focus:border-amber-600"
         >
-          {taskLists.map((list) => (
-            <option key={list.id} value={list.id}>
-              {list.title}
-              {meta.taskListId === list.id ? ' (已綁定)' : ''}
-            </option>
-          ))}
+          <optgroup label="Google Tasks 清單">
+            {taskLists.map((list) => (
+              <option key={list.id} value={list.id}>
+                {list.title}
+                {meta.taskListId === list.id ? ' (已綁定)' : ''}
+              </option>
+            ))}
+          </optgroup>
+
+          {(['areas', 'resources', 'projects'] as const).map((bucketKey) => {
+            const bucketLabel =
+              bucketKey === 'areas'
+                ? '2. 領域（選擇即可建立/切換清單）'
+                : bucketKey === 'resources'
+                ? '3. 資源（選擇即可建立/切換清單）'
+                : '1. 專案（選擇即可建立/切換清單）';
+            const prefix =
+              bucketKey === 'areas'
+                ? '[領域]'
+                : bucketKey === 'resources'
+                ? '[資源]'
+                : '[專案]';
+            const listTitles = new Set(taskLists.map((l) => l.title.trim()));
+            const listIds = new Set(taskLists.map((l) => l.id));
+            const candidates = allFiles.filter((f) => {
+              if (f.bucket !== bucketKey) return false;
+              const boundId =
+                f.id === activeFile?.id
+                  ? meta.taskListId
+                  : metaMap[f.id]?.taskListId;
+              const expectedTitle = `${prefix} ${stripFileExtension(f.name)}`;
+              return !(
+                (boundId && listIds.has(boundId)) ||
+                listTitles.has(expectedTitle)
+              );
+            });
+            if (candidates.length === 0) return null;
+            return (
+              <optgroup key={bucketKey} label={bucketLabel}>
+                {candidates.map((f) => (
+                  <option key={`note-${f.id}`} value={`note:${f.id}`}>
+                    {prefix} {stripFileExtension(f.name)}
+                  </option>
+                ))}
+              </optgroup>
+            );
+          })}
         </select>
-
-        {/* 連結至 專案 / 領域 / 資源 */}
-        {(() => {
-          const linkableBuckets: ParaBucket[] = ['projects', 'areas', 'resources'];
-          const linkedNotes = allFiles.filter((f) => {
-            if (!linkableBuckets.includes(f.bucket)) return false;
-            const listId =
-              f.id === activeFile?.id ? meta.taskListId : metaMap[f.id]?.taskListId;
-            return listId === selectedListId;
-          });
-          const projectNotes = allFiles.filter((f) => f.bucket === 'projects');
-          const areaNotes = allFiles.filter((f) => f.bucket === 'areas');
-          const resourceNotes = allFiles.filter((f) => f.bucket === 'resources');
-
-          return (
-            <div className="mb-3 p-2 rounded-lg bg-stone-50 border border-stone-200/80 space-y-1.5 text-[11px]">
-              <div className="flex items-center justify-between gap-1">
-                <span className="inline-flex items-center gap-1 font-medium text-stone-600">
-                  <Link2 className="w-3 h-3 text-amber-700" />
-                  連結專案 / 領域 / 資源
-                </span>
-                {activeFile &&
-                  linkableBuckets.includes(activeFile.bucket) &&
-                  meta.taskListId !== selectedListId &&
-                  selectedListId && (
-                    <button
-                      type="button"
-                      onClick={() => void onUpdateMeta({ taskListId: selectedListId })}
-                      className="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 hover:bg-amber-200 text-amber-900 font-medium cursor-pointer"
-                    >
-                      綁定目前筆記
-                    </button>
-                  )}
-              </div>
-
-              {linkedNotes.length > 0 && (
-                <div className="flex flex-wrap gap-1">
-                  {linkedNotes.map((f) => {
-                    const bLabel =
-                      f.bucket === 'projects'
-                        ? '專案'
-                        : f.bucket === 'areas'
-                        ? '領域'
-                        : '資源';
-                    return (
-                      <button
-                        key={f.id}
-                        type="button"
-                        onClick={() => onOpenFile(f)}
-                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white border border-stone-200 hover:border-amber-500 text-stone-700 hover:text-amber-900 cursor-pointer truncate max-w-full"
-                        title={`點擊開啟「${stripFileExtension(f.name)}」`}
-                      >
-                        <span className="text-[10px] text-amber-700 font-semibold">
-                          [{bLabel}]
-                        </span>
-                        <span className="truncate">{stripFileExtension(f.name)}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-
-              {onUpdateSpecificFileMeta && selectedListId && (
-                <div className="flex items-center gap-1">
-                  <select
-                    value={linkTargetNoteId}
-                    onChange={(e) => setLinkTargetNoteId(e.target.value)}
-                    className="flex-1 min-w-0 px-1.5 py-1 text-[11px] bg-white border border-stone-200 rounded focus:outline-none focus:border-amber-600"
-                  >
-                    <option value="">選擇連結至 專案 / 領域 / 資源...</option>
-                    {areaNotes.length > 0 && (
-                      <optgroup label="2. 領域">
-                        {areaNotes.map((f) => (
-                          <option key={f.id} value={f.id}>
-                            [領域] {stripFileExtension(f.name)}
-                          </option>
-                        ))}
-                      </optgroup>
-                    )}
-                    {resourceNotes.length > 0 && (
-                      <optgroup label="3. 資源">
-                        {resourceNotes.map((f) => (
-                          <option key={f.id} value={f.id}>
-                            [資源] {stripFileExtension(f.name)}
-                          </option>
-                        ))}
-                      </optgroup>
-                    )}
-                    {projectNotes.length > 0 && (
-                      <optgroup label="1. 專案">
-                        {projectNotes.map((f) => (
-                          <option key={f.id} value={f.id}>
-                            [專案] {stripFileExtension(f.name)}
-                          </option>
-                        ))}
-                      </optgroup>
-                    )}
-                  </select>
-                  <button
-                    type="button"
-                    disabled={!linkTargetNoteId || isLinkingNote}
-                    onClick={async () => {
-                      const target = allFiles.find((f) => f.id === linkTargetNoteId);
-                      if (!target) return;
-                      setIsLinkingNote(true);
-                      try {
-                        await onUpdateSpecificFileMeta(target, {
-                          taskListId: selectedListId,
-                        });
-                        setLinkTargetNoteId('');
-                      } finally {
-                        setIsLinkingNote(false);
-                      }
-                    }}
-                    className="px-2 py-1 rounded bg-stone-900 hover:bg-stone-800 disabled:bg-stone-300 text-white text-[11px] font-medium shrink-0 cursor-pointer"
-                  >
-                    {isLinkingNote ? '...' : '連結'}
-                  </button>
-                </div>
-              )}
-            </div>
-          );
-        })()}
 
         <form onSubmit={handleAddTask} className="space-y-1.5 mb-3">
           <div className="flex gap-1.5">
