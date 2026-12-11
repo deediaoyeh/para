@@ -68,6 +68,7 @@ export interface ParaNoteMeta {
   isPublicShared?: boolean;
   lockPasswordHash?: string;
   lockPasswordSalt?: string;
+  linkedNoteIds?: string[];
   taskListId?: string;
   calendarEventId?: string;
   tags?: string[];

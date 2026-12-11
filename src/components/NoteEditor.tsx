@@ -53,6 +53,10 @@ interface NoteEditorProps {
   ) => Promise<void>;
   onLockItem?: () => void;
   onMarkItemUnlocked?: () => void;
+  onToggleBidirectionalLink?: (
+    targetFileId: string,
+    action: 'add' | 'remove'
+  ) => Promise<void>;
 }
 
 type ViewMode = 'edit' | 'split' | 'preview';
@@ -79,6 +83,7 @@ export function NoteEditor({
   onFinishAndExportObsidian,
   onLockItem,
   onMarkItemUnlocked,
+  onToggleBidirectionalLink,
 }: NoteEditorProps) {
   const [viewMode, setViewMode] = useState<ViewMode>(() =>
     window.innerWidth < 1024 ? 'preview' : 'split'
@@ -225,6 +230,7 @@ export function NoteEditor({
             onFinishAndExportObsidian={onFinishAndExportObsidian}
             onLockItem={onLockItem}
             onMarkItemUnlocked={onMarkItemUnlocked}
+            onToggleBidirectionalLink={onToggleBidirectionalLink}
           />
         </div>
 

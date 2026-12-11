@@ -28,6 +28,7 @@ import {
   FileCode2,
   Film,
   FolderInput,
+  HardDrive,
   Heading1,
   Heading2,
   Heading3,
@@ -78,6 +79,7 @@ import {
 } from '../utils/tiptapIndent';
 import { NoteMetaHeader } from './NoteMetaHeader';
 import { ProjectMemoCards } from './ProjectMemoCards';
+import { GoogleDrivePickerModal } from './GoogleDrivePickerModal';
 
 interface HtmlInboxEditorProps {
   token: string;
@@ -111,6 +113,10 @@ interface HtmlInboxEditorProps {
   ) => Promise<void>;
   onLockItem?: () => void;
   onMarkItemUnlocked?: () => void;
+  onToggleBidirectionalLink?: (
+    targetFileId: string,
+    action: 'add' | 'remove'
+  ) => Promise<void>;
   onError: (err: unknown) => void;
 }
 
@@ -158,6 +164,7 @@ export function HtmlInboxEditor({
   onFinishAndExportObsidian,
   onLockItem,
   onMarkItemUnlocked,
+  onToggleBidirectionalLink,
   onError,
 }: HtmlInboxEditorProps) {
   const imageInputRef = useRef<HTMLInputElement>(null);
@@ -176,6 +183,7 @@ export function HtmlInboxEditor({
   const [isDragging, setIsDragging] = useState(false);
   const [showResourcePicker, setShowResourcePicker] = useState(false);
   const [resourceQuery, setResourceQuery] = useState('');
+  const [showDrivePicker, setShowDrivePicker] = useState(false);
   const [isDictating, setIsDictating] = useState(false);
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState('');
@@ -468,6 +476,39 @@ export function HtmlInboxEditor({
     setUploadingLabel(null);
   };
 
+  const handleAttachExistingDriveItems = (items: NoteAttachmentItem[]) => {
+    if (items.length === 0) return;
+    const existing = meta.attachments ?? [];
+    const existingIds = new Set(existing.map((a) => a.id));
+    const uniqueNew = items.filter((a) => !existingIds.has(a.id));
+    if (uniqueNew.length > 0) {
+      onChangeMeta({ attachments: [...existing, ...uniqueNew] });
+    }
+
+    const snippets: string[] = [];
+    for (const item of items) {
+      const safeName = escapeHtml(item.name);
+      if (item.kind === 'image') {
+        snippets.push(
+          `<p><img src="https://drive.google.com/uc?export=view&id=${item.id}" data-drive-file-id="${item.id}" alt="${safeName}" /></p>`
+        );
+      } else {
+        snippets.push(
+          `<p><a href="${escapeHtml(item.webViewLink)}" target="_blank" rel="noreferrer">📎 ${safeName}</a></p>`
+        );
+      }
+    }
+
+    if (snippets.length > 0) {
+      if (showSource) {
+        onChangeHtml(`${html}\n${snippets.join('\n')}`);
+      } else if (editor) {
+        editor.chain().focus().insertContent(snippets.join('')).run();
+        setTimeout(() => void hydrateDriveImages(), 40);
+      }
+    }
+  };
+
   const extractDroppedFiles = (dataTransfer: DataTransfer): File[] => {
     const collected: File[] = [];
     if (dataTransfer.items && dataTransfer.items.length > 0) {
@@ -678,6 +719,7 @@ export function HtmlInboxEditor({
               onFinishAndExportObsidian={onFinishAndExportObsidian}
               onLockItem={onLockItem}
               onMarkItemUnlocked={onMarkItemUnlocked}
+              onToggleBidirectionalLink={onToggleBidirectionalLink}
             />
           )}
         </div>
@@ -1132,10 +1174,20 @@ export function HtmlInboxEditor({
           disabled={Boolean(uploadingLabel)}
           onClick={() => fileInputRef.current?.click()}
           className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium bg-white border border-stone-200 hover:border-amber-500 text-stone-700 disabled:opacity-50 cursor-pointer"
-          title="上傳檔案至 Google 雲端硬碟並整理於右側總覽"
+          title="從本機上傳檔案至 Google 雲端硬碟並整理於右側總覽"
         >
           <Paperclip className="w-3.5 h-3.5 text-amber-700" />
           檔案
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setShowDrivePicker(true)}
+          className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium bg-white border border-stone-200 hover:border-amber-500 text-stone-700 cursor-pointer"
+          title="從 Google Drive 挑選多個檔案或一整個資料夾加入筆記"
+        >
+          <HardDrive className="w-3.5 h-3.5 text-amber-700" />
+          Drive 檔案/資料夾
         </button>
 
         {/* Resource Reference Picker */}
@@ -1246,6 +1298,14 @@ export function HtmlInboxEditor({
           <EditorContent editor={editor} className="h-full" />
         )}
       </div>
+
+      <GoogleDrivePickerModal
+        isOpen={showDrivePicker}
+        token={token}
+        onClose={() => setShowDrivePicker(false)}
+        onAttachItems={handleAttachExistingDriveItems}
+        onError={onError}
+      />
     </div>
   );
 }

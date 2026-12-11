@@ -884,6 +884,43 @@ export function App() {
     }
   };
 
+  const handleToggleBidirectionalLink = async (
+    targetFileId: string,
+    action: 'add' | 'remove'
+  ) => {
+    if (!token || !activeFile || targetFileId === activeFile.id) return;
+    const targetFile = files.find((f) => f.id === targetFileId);
+    if (!targetFile) return;
+
+    const currentIds = Array.isArray(noteMeta.linkedNoteIds)
+      ? noteMeta.linkedNoteIds
+      : [];
+    const nextCurrentIds =
+      action === 'add'
+        ? Array.from(new Set([...currentIds, targetFileId]))
+        : currentIds.filter((id) => id !== targetFileId);
+
+    const nextSelfMeta: ParaNoteMeta = {
+      ...noteMeta,
+      linkedNoteIds: nextCurrentIds,
+    };
+    setNoteMeta(nextSelfMeta);
+    await saveCurrentNote(nextSelfMeta);
+
+    // 同步寫入對方筆記的 linkedNoteIds，實現真正雙向關聯
+    const targetCurrentIds = Array.isArray(metaMap[targetFileId]?.linkedNoteIds)
+      ? metaMap[targetFileId].linkedNoteIds!
+      : [];
+    const nextTargetIds =
+      action === 'add'
+        ? Array.from(new Set([...targetCurrentIds, activeFile.id]))
+        : targetCurrentIds.filter((id) => id !== activeFile.id);
+
+    await handleUpdateSpecificFileMeta(targetFile, {
+      linkedNoteIds: nextTargetIds,
+    });
+  };
+
 
   const handleMarkAreaReviewed = async (areaFile: ParaDriveFile) => {
     if (!token) return;
@@ -2114,6 +2151,7 @@ export function App() {
                   onMarkItemUnlocked={
                     activeFile ? () => markItemUnlocked(activeFile.id) : undefined
                   }
+                  onToggleBidirectionalLink={handleToggleBidirectionalLink}
                   onError={handleApiError}
                 />
               ) : (
@@ -2149,6 +2187,7 @@ export function App() {
                   onMarkItemUnlocked={
                     activeFile ? () => markItemUnlocked(activeFile.id) : undefined
                   }
+                  onToggleBidirectionalLink={handleToggleBidirectionalLink}
                 />
               )}
                 </>

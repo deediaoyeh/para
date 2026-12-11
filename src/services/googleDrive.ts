@@ -760,3 +760,63 @@ export async function uploadDriveBackupJson(
   }
   return (await createRes.json()) as DriveBackupFileSummary;
 }
+
+export interface DriveBrowserItem {
+  id: string;
+  name: string;
+  mimeType: string;
+  size?: string;
+  modifiedTime?: string;
+  webViewLink?: string;
+}
+
+/** 瀏覽 Google Drive 指定資料夾內容（或搜尋關鍵字），資料夾排於最前 */
+export async function listDriveFolderItems(
+  token: string,
+  folderId = 'root',
+  query = ''
+): Promise<DriveBrowserItem[]> {
+  const trimmed = query.trim();
+  const qRaw = trimmed
+    ? `name contains '${trimmed.replace(/'/g, "\\'")}' and trashed = false`
+    : `'${folderId}' in parents and trashed = false`;
+  const res = await googleFetch(
+    `${DRIVE_API}/files?q=${encodeURIComponent(
+      qRaw
+    )}&fields=files(id,name,mimeType,size,modifiedTime,webViewLink)&orderBy=folder,name&pageSize=100`,
+    token
+  );
+  if (!res.ok) {
+    throw new Error(`讀取 Google Drive 資料夾失敗 (${res.status})`);
+  }
+  const data = (await res.json()) as { files?: DriveBrowserItem[] };
+  return data.files ?? [];
+}
+
+/** 遞迴收集 Google Drive 資料夾內的所有檔案（排除資料夾本身，上限預設 150 檔） */
+export async function listDriveFolderFilesRecursive(
+  token: string,
+  rootFolderId: string,
+  maxFiles = 150
+): Promise<DriveBrowserItem[]> {
+  const collected: DriveBrowserItem[] = [];
+  const queue: string[] = [rootFolderId];
+  const visited = new Set<string>();
+
+  while (queue.length > 0 && collected.length < maxFiles) {
+    const currentId = queue.shift()!;
+    if (visited.has(currentId)) continue;
+    visited.add(currentId);
+
+    const items = await listDriveFolderItems(token, currentId);
+    for (const item of items) {
+      if (item.mimeType === FOLDER_MIME) {
+        queue.push(item.id);
+      } else {
+        collected.push(item);
+        if (collected.length >= maxFiles) break;
+      }
+    }
+  }
+  return collected;
+}
