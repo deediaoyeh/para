@@ -26,12 +26,13 @@ import {
   Tag,
   Target,
 } from 'lucide-react';
-import type { ParaNoteMeta } from '../types/para';
+import type { NotionTableData, ParaNoteMeta } from '../types/para';
 import { readPublicDriveFile } from '../services/googleDrive';
 import { getStoredToken } from '../services/googleAuth';
 import { parseHtmlWithMeta } from '../utils/htmlMeta';
 import { parseMarkdownWithFrontmatter } from '../utils/frontmatter';
 import { extractAllNoteAssets } from '../utils/htmlAttachments';
+import { decodeNotionTablePayload } from '../utils/notionTablePresets';
 import {
   PROJECT_STATUS_OPTIONS,
   getDeadlineCountdown,
@@ -42,6 +43,7 @@ import {
   downloadImageFile,
 } from './ImageLightboxModal';
 import { ProjectMemoCards } from './ProjectMemoCards';
+import { NotionDataTableCard } from './NotionDataTableView';
 
 interface PublicShareViewProps {
   fileId: string;
@@ -49,8 +51,20 @@ interface PublicShareViewProps {
 }
 
 /** 將公開 HTML 內的 Google Drive 圖片與 YouTube 卡片轉換為外部免登入可直接顯示的格式 */
-function preparePublicHtml(rawHtml: string): string {
+function preparePublicHtml(rawHtml: string): {
+  html: string;
+  tables: NotionTableData[];
+} {
   const doc = new DOMParser().parseFromString(rawHtml, 'text/html');
+  const tables: NotionTableData[] = [];
+  doc.querySelectorAll<HTMLElement>('div[data-para-table]').forEach((el) => {
+    const payload = el.getAttribute('data-table-payload') || '';
+    const parsed = decodeNotionTablePayload(payload);
+    if (parsed) {
+      tables.push(parsed);
+      el.remove();
+    }
+  });
   doc.querySelectorAll<HTMLImageElement>('img[data-drive-file-id]').forEach((img) => {
     const id = img.getAttribute('data-drive-file-id');
     if (id) {
@@ -77,7 +91,7 @@ function preparePublicHtml(rawHtml: string): string {
       el.appendChild(iframe);
     }
   });
-  return doc.body.innerHTML;
+  return { html: doc.body.innerHTML, tables };
 }
 
 export function PublicShareView({ fileId, apiKey }: PublicShareViewProps) {
@@ -88,6 +102,7 @@ export function PublicShareView({ fileId, apiKey }: PublicShareViewProps) {
   const [isHtml, setIsHtml] = useState(true);
   const [meta, setMeta] = useState<ParaNoteMeta>({});
   const [content, setContent] = useState('');
+  const [publicTables, setPublicTables] = useState<NotionTableData[]>([]);
   const [copiedLink, setCopiedLink] = useState(false);
   const [lightboxImg, setLightboxImg] = useState<{
     src: string;
@@ -119,11 +134,14 @@ export function PublicShareView({ fileId, apiKey }: PublicShareViewProps) {
         if (htmlFlag) {
           const parsed = parseHtmlWithMeta(res.raw);
           setMeta(parsed.meta);
-          setContent(preparePublicHtml(parsed.html));
+          const prepped = preparePublicHtml(parsed.html);
+          setContent(prepped.html);
+          setPublicTables(prepped.tables);
         } else {
           const parsed = parseMarkdownWithFrontmatter(res.raw);
           setMeta(parsed.meta);
           setContent(parsed.body);
+          setPublicTables([]);
         }
       })
       .catch((err) => {
@@ -469,6 +487,15 @@ export function PublicShareView({ fileId, apiKey }: PublicShareViewProps) {
               onChangeMemos={() => undefined}
               readOnlyPinnedOnly
             />
+          </section>
+        )}
+
+        {/* Interactive Notion-style Data Tables */}
+        {publicTables.length > 0 && (
+          <section className="space-y-4">
+            {publicTables.map((tbl) => (
+              <NotionDataTableCard key={tbl.id} data={tbl} readOnly />
+            ))}
           </section>
         )}
 

@@ -60,6 +60,7 @@ import {
 import {
   PARA_BUCKETS,
   type NoteAttachmentItem,
+  type NotionTableData,
   type ParaBucket,
   type ParaDriveFile,
   type ParaNoteMeta,
@@ -70,12 +71,19 @@ import {
 } from '../services/googleDrive';
 import { getSpeechRecognitionCtor, stripFileExtension } from '../utils/paraHelpers';
 import {
+  DataTableExtension,
   DriveImageExtension,
   IndentExtension,
   ParaLinkExtension,
   YoutubeEmbedExtension,
   extractYouTubeVideoId,
 } from '../utils/tiptapIndent';
+import {
+  createBlankNotionTable,
+  createWorkshopScheduleExampleTable,
+  decodeNotionTablePayload,
+  encodeNotionTablePayload,
+} from '../utils/notionTablePresets';
 import { NoteMetaHeader } from './NoteMetaHeader';
 import { ProjectMemoCards } from './ProjectMemoCards';
 import { GoogleDrivePickerModal } from './GoogleDrivePickerModal';
@@ -183,6 +191,7 @@ export function HtmlInboxEditor({
   const [isDragging, setIsDragging] = useState(false);
   const [showResourcePicker, setShowResourcePicker] = useState(false);
   const [resourceQuery, setResourceQuery] = useState('');
+  const [showTablePicker, setShowTablePicker] = useState(false);
   const [showDrivePicker, setShowDrivePicker] = useState(false);
   const [isDictating, setIsDictating] = useState(false);
   const [isEditingTitle, setIsEditingTitle] = useState(false);
@@ -240,6 +249,7 @@ export function HtmlInboxEditor({
         getToken: () => tokenRef.current,
       } as Record<string, unknown>),
       YoutubeEmbedExtension,
+      DataTableExtension,
       ParaLinkExtension.configure({
         openOnClick: false,
       }),
@@ -251,7 +261,27 @@ export function HtmlInboxEditor({
         from: ed.state.selection.from,
         to: ed.state.selection.to,
       };
-      onChangeHtml(normalizeHtmlForStorage(ed.getHTML()));
+      const cleanHtml = normalizeHtmlForStorage(ed.getHTML());
+      onChangeHtml(cleanHtml);
+
+      // 同步收集正文內的資料表至 meta.dataTables，供其他筆記引用
+      const doc = new DOMParser().parseFromString(cleanHtml, 'text/html');
+      const found: Record<string, NotionTableData> = {};
+      doc.querySelectorAll<HTMLElement>('div[data-para-table]').forEach((el) => {
+        const payload = el.getAttribute('data-table-payload') || '';
+        const parsed = decodeNotionTablePayload(payload);
+        if (parsed) {
+          found[parsed.id] = parsed;
+        }
+      });
+      const prevKeys = Object.keys(meta.dataTables ?? {}).join(',');
+      const nextKeys = Object.keys(found).join(',');
+      if (
+        prevKeys !== nextKeys ||
+        JSON.stringify(meta.dataTables ?? {}) !== JSON.stringify(found)
+      ) {
+        onChangeMeta({ dataTables: found });
+      }
     },
     onSelectionUpdate: ({ editor: ed }) => {
       savedSelectionRef.current = {
@@ -360,6 +390,30 @@ export function HtmlInboxEditor({
       return;
     }
     editor.chain().focus().setLink({ href: url.trim() }).run();
+  };
+
+  const handleInsertNotionTable = (tableData: NotionTableData) => {
+    const cloned: NotionTableData = {
+      ...tableData,
+      id: `tbl_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      updatedAt: new Date().toISOString().slice(0, 10),
+    };
+    const payload = encodeNotionTablePayload(cloned);
+    if (showSource) {
+      onChangeHtml(
+        `${html}\n<div data-para-table="true" data-table-id="${cloned.id}" data-table-payload="${payload}"></div>`
+      );
+    } else if (editor) {
+      editor
+        .chain()
+        .focus()
+        .insertContent({
+          type: 'notionDataTable',
+          attrs: { tableId: cloned.id, payload },
+        })
+        .run();
+    }
+    setShowTablePicker(false);
   };
 
   const handleInsertYouTube = () => {
@@ -1278,6 +1332,89 @@ export function HtmlInboxEditor({
           <HardDrive className="w-3.5 h-3.5 text-amber-700" />
           Drive 檔案/資料夾
         </button>
+
+        {/* 資料表（Notion 範例與跨筆記引用） */}
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => setShowTablePicker((prev) => !prev)}
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium bg-white border border-stone-200 hover:border-stone-400 text-stone-700 cursor-pointer"
+            title="插入 Notion 風格互動資料表或引用其他筆記的資料表"
+          >
+            <Table2 className="w-3.5 h-3.5 text-stone-600" />
+            範例資料表
+          </button>
+          {showTablePicker && (
+            <div className="absolute left-0 top-full mt-1 z-30 w-72 bg-white border border-stone-200 rounded-xl shadow-lg p-2.5 space-y-2 text-xs">
+              <div className="text-[10px] font-semibold text-stone-400 px-1">
+                內建範本
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  handleInsertNotionTable(createWorkshopScheduleExampleTable())
+                }
+                className="w-full text-left px-2.5 py-2 rounded-lg bg-[#FAF9F6] border border-[#E6E2DA] hover:border-stone-400 text-stone-800 cursor-pointer space-y-0.5"
+              >
+                <div className="font-semibold">🧨 研習時程安排（Notion 範例）</div>
+                <div className="text-[10px] text-stone-500">
+                  含研習時間、完成檢核、時數加總、準備度與多視圖
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleInsertNotionTable(createBlankNotionTable())}
+                className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-stone-100 text-stone-700 cursor-pointer font-medium"
+              >
+                ＋ 建立空白資料表
+              </button>
+
+              {(() => {
+                const otherTables: {
+                  noteName: string;
+                  table: NotionTableData;
+                }[] = [];
+                allFiles.forEach((f) => {
+                  const tables = metaMap[f.id]?.dataTables;
+                  if (!tables) return;
+                  Object.values(tables).forEach((tbl) => {
+                    if (tbl && tbl.title) {
+                      otherTables.push({
+                        noteName: stripFileExtension(f.name),
+                        table: tbl,
+                      });
+                    }
+                  });
+                });
+                if (otherTables.length === 0) return null;
+                return (
+                  <div className="pt-1.5 border-t border-stone-100 space-y-1">
+                    <div className="text-[10px] font-semibold text-stone-400 px-1">
+                      引用現有筆記資料表（{otherTables.length}）
+                    </div>
+                    <div className="max-h-36 overflow-y-auto divide-y divide-stone-100">
+                      {otherTables.map((item) => (
+                        <button
+                          key={item.table.id}
+                          type="button"
+                          onClick={() => handleInsertNotionTable(item.table)}
+                          className="w-full text-left px-2 py-1.5 hover:bg-stone-50 rounded cursor-pointer"
+                        >
+                          <div className="font-medium text-stone-800 truncate">
+                            {item.table.title}
+                          </div>
+                          <div className="text-[10px] text-stone-400 truncate">
+                            來源：{item.noteName}（{item.table.rows.length} 筆）
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })()}
+            </div>
+          )}
+        </div>
 
         {/* 雙向關聯 Picker（專案 / 領域 / 資源 / 封存，關聯後同步插入游標位置） */}
         <div className="relative">
