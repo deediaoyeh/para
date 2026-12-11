@@ -15,7 +15,6 @@ import {
   GitBranch,
   Globe,
   KeyRound,
-  Link2,
   Lock,
   Pencil,
   Plus,
@@ -94,7 +93,6 @@ export function NoteMetaHeader({
   onFinishAndExportObsidian,
   onLockItem,
   onMarkItemUnlocked,
-  onToggleBidirectionalLink,
 }: NoteMetaHeaderProps) {
   const [tagInput, setTagInput] = useState('');
   const [editingTag, setEditingTag] = useState<string | null>(null);
@@ -1229,82 +1227,6 @@ export function NoteMetaHeader({
           )}
         </div>
       )}
-
-      {/* 跨分類雙向連結（專案 / 領域 / 資源 / 封存皆可互連） */}
-      {(() => {
-        const directIds = Array.isArray(meta.linkedNoteIds)
-          ? meta.linkedNoteIds
-          : [];
-        const backlinkIds = allFiles
-          .filter(
-            (f) =>
-              f.id !== file.id &&
-              Array.isArray(metaMap[f.id]?.linkedNoteIds) &&
-              metaMap[f.id].linkedNoteIds!.includes(file.id)
-          )
-          .map((f) => f.id);
-        const allLinkedIds = Array.from(new Set([...directIds, ...backlinkIds]));
-        const linkedItems = allLinkedIds
-          .map((id) => allFiles.find((f) => f.id === id))
-          .filter((f): f is ParaDriveFile => Boolean(f));
-        if (linkedItems.length === 0) return null;
-
-        const bucketBadge = (b: ParaBucket) =>
-          b === 'projects'
-            ? '專案'
-            : b === 'areas'
-            ? '領域'
-            : b === 'resources'
-            ? '資源'
-            : b === 'archives'
-            ? '封存'
-            : '收集箱';
-
-        return (
-          <div className="px-3 py-1.5 rounded-lg bg-stone-50 border border-stone-200 flex flex-wrap items-center gap-1.5">
-            <span className="inline-flex items-center gap-1 text-xs font-semibold text-stone-700 mr-1">
-              <Link2 className="w-3.5 h-3.5 text-amber-700" />
-              雙向關聯（{linkedItems.length}）：
-            </span>
-            {linkedItems.map((item) => (
-              <div
-                key={item.id}
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white border border-stone-200 hover:border-amber-500 text-xs text-stone-700"
-              >
-                <button
-                  type="button"
-                  onClick={() => onOpenFile(item)}
-                  className="inline-flex items-center gap-1 hover:text-amber-900 cursor-pointer"
-                  title={`點擊開啟「${stripFileExtension(item.name)}」`}
-                >
-                  <span
-                    className={`text-[10px] font-semibold px-1 rounded ${
-                      item.bucket === 'archives'
-                        ? 'bg-stone-100 text-stone-500'
-                        : 'bg-amber-50 text-amber-800'
-                    }`}
-                  >
-                    {bucketBadge(item.bucket)}
-                  </span>
-                  <span>{stripFileExtension(item.name)}</span>
-                </button>
-                {onToggleBidirectionalLink && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void onToggleBidirectionalLink(item.id, 'remove')
-                    }
-                    className="text-stone-400 hover:text-red-600 ml-0.5 cursor-pointer"
-                    title="解除雙向連結"
-                  >
-                    <X className="w-3 h-3" />
-                  </button>
-                )}
-              </div>
-            ))}
-          </div>
-        );
-      })()}
     </div>
   );
 }
