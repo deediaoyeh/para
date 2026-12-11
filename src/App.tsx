@@ -614,20 +614,15 @@ export function App() {
       setIsSaving(true);
       try {
         const bodyToSave = overrideBody ?? noteBodyRef.current;
-        if (activeFile.isHtml) {
-          const content = serializeHtmlWithMeta(
-            overrideMeta ?? noteMeta,
-            bodyToSave
-          );
-          await driveApi.updateHtmlFile(token, activeFile.id, content);
-        } else {
-          const content = serializeMarkdownWithFrontmatter(
-            overrideMeta ?? noteMeta,
-            bodyToSave
-          );
-          await driveApi.updateMarkdownFile(token, activeFile.id, content);
-        }
         const savedMeta = overrideMeta ?? noteMeta;
+        let serializedContent: string;
+        if (activeFile.isHtml) {
+          serializedContent = serializeHtmlWithMeta(savedMeta, bodyToSave);
+          await driveApi.updateHtmlFile(token, activeFile.id, serializedContent);
+        } else {
+          serializedContent = serializeMarkdownWithFrontmatter(savedMeta, bodyToSave);
+          await driveApi.updateMarkdownFile(token, activeFile.id, serializedContent);
+        }
         localStorage.removeItem(`para_draft_${activeFile.id}`);
         setMetaMap((prev) => ({
           ...prev,
@@ -637,8 +632,13 @@ export function App() {
         setStatusBanner(null);
         setLastSyncedAt(new Date());
 
-        // 若此筆記處於公開分享狀態，自動確保新貼上的圖片與附件也具備公開可讀權限（避免破圖）
+        // 若此筆記處於公開分享狀態，同步寫入 Drive description 並確保新圖片具備公開權限
         if (savedMeta.isPublicShared) {
+          void driveApi.updateDriveFileDescription(
+            token,
+            activeFile.id,
+            serializedContent
+          );
           const htmlAttIds = activeFile.isHtml
             ? extractDriveAttachmentsFromHtml(bodyToSave).map((a) => a.id)
             : [];
@@ -1321,10 +1321,13 @@ export function App() {
           );
         }
 
-        // 3. 更新並儲存 isPublicShared 狀態
+        // 3. 更新並儲存 isPublicShared 狀態（同時於 saveCurrentNote 自動同步 description 公開快取）
         const nextMeta = { ...noteMeta, isPublicShared: isPublic };
         setNoteMeta(nextMeta);
         await saveCurrentNote(nextMeta);
+        if (!isPublic) {
+          void driveApi.updateDriveFileDescription(token, activeFile.id, '');
+        }
       } catch (err) {
         handleApiError(err);
       }

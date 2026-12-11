@@ -416,6 +416,27 @@ export async function updateMarkdownFile(
   }
 }
 
+/** 更新 Google Drive 檔案的 description 欄位（用於公開唯讀分享免觸發 alt=media 風控） */
+export async function updateDriveFileDescription(
+  token: string,
+  fileId: string,
+  description: string
+): Promise<void> {
+  const safeDesc = description.length > 60000 ? description.slice(0, 60000) : description;
+  const res = await googleFetch(
+    `${DRIVE_API}/files/${encodeURIComponent(fileId)}`,
+    token,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ description: safeDesc }),
+    }
+  );
+  if (!res.ok) {
+    console.warn(`更新公開快取 description 失敗 (${res.status})`);
+  }
+}
+
 export async function moveDriveFile(
   token: string,
   fileId: string,
@@ -638,51 +659,51 @@ export async function readPublicDriveFile(
   }
 
   const keyParam = `key=${encodeURIComponent(apiKey)}`;
-  const metaUrl = `${DRIVE_API}/files/${encodeURIComponent(fileId)}?fields=name,mimeType,modifiedTime&${keyParam}`;
+  const metaUrl = `${DRIVE_API}/files/${encodeURIComponent(fileId)}?fields=name,mimeType,modifiedTime,description&${keyParam}`;
   const mediaUrl = `${DRIVE_API}/files/${encodeURIComponent(fileId)}?alt=media&${keyParam}`;
 
-  const fetchWithRetry = async (url: string) => {
-    let lastErr: unknown;
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      try {
-        return await fetch(url);
-      } catch (err) {
-        lastErr = err;
-        await new Promise((r) => setTimeout(r, 400));
-      }
-    }
-    throw lastErr;
-  };
-
-  let metaRes: Response;
-  let mediaRes: Response;
-  try {
-    [metaRes, mediaRes] = await Promise.all([
-      fetchWithRetry(metaUrl),
-      fetchWithRetry(mediaUrl),
-    ]);
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : '網路連線失敗';
-    throw new Error(
-      `讀取公開專案失敗：${msg}（Google 暫時限制匿名存取或網路遭阻擋，請稍候重試）`
-    );
-  }
-
-  if (!metaRes.ok || !mediaRes.ok) {
-    const code = !metaRes.ok ? metaRes.status : mediaRes.status;
-    if (code === 404 || code === 403) {
+  const metaRes = await fetch(metaUrl);
+  if (!metaRes.ok) {
+    if (metaRes.status === 404 || metaRes.status === 403) {
       throw new Error('此專案尚未開放公開唯讀檢視，或連結已失效。');
     }
-    throw new Error(`讀取公開專案失敗 (${code})`);
+    throw new Error(`讀取公開專案失敗 (${metaRes.status})`);
   }
 
   const meta = (await metaRes.json()) as {
     name: string;
     mimeType: string;
     modifiedTime?: string;
+    description?: string;
   };
-  const raw = await mediaRes.text();
-  return { ...meta, raw };
+
+  if (meta.description && meta.description.trim().length > 0) {
+    return {
+      name: meta.name,
+      mimeType: meta.mimeType,
+      modifiedTime: meta.modifiedTime,
+      raw: meta.description,
+    };
+  }
+
+  try {
+    const mediaRes = await fetch(mediaUrl);
+    if (mediaRes.ok) {
+      const raw = await mediaRes.text();
+      return {
+        name: meta.name,
+        mimeType: meta.mimeType,
+        modifiedTime: meta.modifiedTime,
+        raw,
+      };
+    }
+  } catch {
+    // 匿名 alt=media 遭 Google 風控阻擋時引導擁有者重存一次即可同步 description
+  }
+
+  throw new Error(
+    'Google 暫時限制匿名下載此檔案內容，請專案擁有者在系統內開啟此專案並按一次「儲存」（或重新開啟唯讀分享），即可永久解決。'
+  );
 }
 
 export interface GoogleDocSummary {
