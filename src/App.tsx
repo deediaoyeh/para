@@ -6,7 +6,6 @@ import {
   BookOpen,
   ChevronDown,
   ChevronRight,
-  Cloud,
   CloudOff,
   Compass,
   CornerDownRight,
@@ -16,6 +15,7 @@ import {
   HardDriveDownload,
   Inbox,
   Kanban,
+  Layers,
   ListTodo,
   Lock,
   LogOut,
@@ -124,6 +124,7 @@ export function App() {
     () => new Set()
   );
   const [selectedResourceTag, setSelectedResourceTag] = useState<string>('');
+  const [listSearchQuery, setListSearchQuery] = useState<string>('');
   const [isSyncingDrive, setIsSyncingDrive] = useState(false);
 
   const [activeFile, setActiveFile] = useState<ParaDriveFile | null>(null);
@@ -1440,7 +1441,7 @@ export function App() {
       )}
 
       {/* 手機 / 平板頂部導覽列 (< lg) */}
-      <header className="lg:hidden px-3 py-2 bg-white border-b border-stone-200 flex items-center justify-between gap-2 shrink-0">
+      <header className="lg:hidden px-3.5 py-2.5 bg-white/90 backdrop-blur-md border-b border-stone-200/80 flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
           <button
             type="button"
@@ -1513,26 +1514,31 @@ export function App() {
 
         {/* Left Navigation Sidebar */}
         <nav
-          className={`fixed inset-y-0 left-0 z-40 w-64 bg-stone-100 border-r border-stone-200 flex flex-col shrink-0 transition-transform duration-200 lg:static lg:w-56 lg:translate-x-0 lg:bg-stone-100/80 ${
+          className={`fixed inset-y-0 left-0 z-40 w-64 bg-[#F5F4F0] border-r border-stone-200/90 flex flex-col shrink-0 transition-transform duration-200 lg:static lg:w-60 lg:translate-x-0 ${
             mobileNavOpen ? 'translate-x-0 shadow-xl' : '-translate-x-full'
           }`}
         >
-          <div className="p-3.5 border-b border-stone-200/80 space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="font-bold text-sm text-stone-900 tracking-tight">
-                PARA 工作空間
-              </span>
-              <div className="flex items-center gap-1">
+          <div className="p-3.5 border-b border-stone-200/80 space-y-2.5 bg-white/60">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="w-7 h-7 rounded-lg bg-stone-900 text-white flex items-center justify-center shrink-0 shadow-2xs">
+                  <Layers className="w-3.5 h-3.5 text-amber-400" />
+                </div>
+                <span className="font-bold text-sm text-stone-900 tracking-tight truncate">
+                  PARA 工作空間
+                </span>
+              </div>
+              <div className="flex items-center gap-1 shrink-0">
                 <button
                   onClick={() => void handleManualSync()}
                   disabled={isSyncingDrive || isSaving}
-                  className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium bg-white border border-stone-200 hover:border-amber-500 text-stone-700 rounded-md disabled:opacity-50 cursor-pointer"
+                  className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium bg-white border border-stone-200 hover:border-amber-500 hover:bg-amber-50/40 text-stone-700 rounded-md disabled:opacity-50 cursor-pointer transition-colors duration-150"
                   title="立即與 Google 雲端雙向同步（上傳變更並拉取最新版本）"
                 >
                   <RefreshCw
                     className={`w-3 h-3 ${isSyncingDrive ? 'animate-spin text-amber-700' : ''}`}
                   />
-                  {isSyncingDrive ? '同步中' : '手動同步'}
+                  {isSyncingDrive ? '同步中' : '同步'}
                 </button>
                 <button
                   type="button"
@@ -1548,19 +1554,19 @@ export function App() {
               <button
                 type="button"
                 onClick={() => setAutoSyncEnabled((prev) => !prev)}
-                className={`inline-flex items-center gap-1 hover:text-stone-800 cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 hover:text-stone-800 cursor-pointer transition-colors ${
                   autoSyncEnabled ? 'text-emerald-700 font-medium' : 'text-stone-400'
                 }`}
-                title="切換自動同步（停止輸入 2 秒自動上傳，切回視窗或每 30 秒自動拉取）"
+                title="切換自動同步（停止輸入 0.8 秒自動上傳，切回視窗或每 15 秒自動拉取）"
               >
                 {autoSyncEnabled ? (
-                  <Cloud className="w-3.5 h-3.5" />
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
                 ) : (
                   <CloudOff className="w-3.5 h-3.5" />
                 )}
-                {autoSyncEnabled ? '自動同步：開' : '自動同步：關'}
+                {autoSyncEnabled ? '自動同步中' : '自動同步：關'}
               </button>
-              <span className="text-[10px] text-stone-400">
+              <span className="text-[10px] text-stone-400 font-mono">
                 {lastSyncedAt
                   ? lastSyncedAt.toLocaleTimeString('zh-TW', {
                       hour12: false,
@@ -1576,13 +1582,15 @@ export function App() {
           <div className="p-2.5">
             <button
               onClick={() => setIsQuickOpen(true)}
-              className="w-full flex items-center justify-between px-2.5 py-1.5 bg-white border border-stone-200 rounded-lg text-xs text-stone-500 hover:border-stone-300 cursor-pointer"
+              className="w-full flex items-center justify-between px-3 py-2 bg-white border border-stone-200/90 hover:border-amber-500/70 rounded-xl text-xs text-stone-500 hover:text-stone-800 shadow-2xs transition-all duration-150 cursor-pointer"
             >
-              <span className="flex items-center gap-1.5">
-                <Search className="w-3.5 h-3.5" />
+              <span className="flex items-center gap-2">
+                <Search className="w-3.5 h-3.5 text-amber-700" />
                 快速擷取 / 搜尋
               </span>
-              <kbd className="text-[10px] bg-stone-100 px-1 rounded">⌘K</kbd>
+              <kbd className="text-[10px] font-mono bg-stone-100 border border-stone-200/80 text-stone-600 px-1.5 py-0.5 rounded">
+                ⌘K
+              </kbd>
             </button>
           </div>
 
@@ -1862,29 +1870,55 @@ export function App() {
           <>
             {/* Middle File List Column */}
             <section
-              className={`border-r border-stone-200 bg-white flex-col shrink-0 ${
+              className={`border-r border-stone-200/90 bg-white flex-col shrink-0 ${
                 mobilePane === 'list'
-                  ? 'flex w-full lg:w-64'
-                  : 'hidden lg:flex lg:w-64'
+                  ? 'flex w-full lg:w-72'
+                  : 'hidden lg:flex lg:w-72'
               }`}
             >
-              <div className="px-3.5 py-3 border-b border-stone-200 flex items-center justify-between">
-                <div>
-                  <h2 className="text-xs font-bold text-stone-800 uppercase tracking-wider">
+              <div className="px-4 py-3 border-b border-stone-200/80 flex items-center justify-between gap-2 bg-stone-50/40">
+                <div className="min-w-0">
+                  <h2 className="text-xs font-bold text-stone-900 tracking-wide">
                     {PARA_BUCKETS.find((b) => b.key === activeBucket)?.label}
                   </h2>
-                  <p className="text-[11px] text-stone-400">
+                  <p className="text-[11px] text-stone-400 truncate">
                     {PARA_BUCKETS.find((b) => b.key === activeBucket)?.description}
                   </p>
                 </div>
                 <button
                   onClick={() => void createNoteInBucket(activeBucket)}
-                  className="p-1.5 bg-stone-100 hover:bg-stone-200 text-stone-700 rounded-lg cursor-pointer"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-stone-900 hover:bg-stone-800 text-white rounded-lg text-[11px] font-medium shadow-2xs transition-colors cursor-pointer shrink-0"
                   title="於此分類新增筆記"
                 >
-                  <Plus className="w-4 h-4" />
+                  <Plus className="w-3.5 h-3.5" />
+                  新增
                 </button>
               </div>
+
+              {/* 目前分類即時篩選 */}
+              {bucketFiles.length > 0 && (
+                <div className="px-3 py-2 border-b border-stone-100">
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-stone-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={listSearchQuery}
+                      onChange={(e) => setListSearchQuery(e.target.value)}
+                      placeholder="篩選目前分類筆記..."
+                      className="w-full pl-8 pr-6 py-1 text-xs bg-stone-50 border border-stone-200/80 rounded-lg focus:outline-none focus:bg-white focus:border-amber-500 transition-colors"
+                    />
+                    {listSearchQuery && (
+                      <button
+                        type="button"
+                        onClick={() => setListSearchQuery('')}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-700 cursor-pointer"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
 
               {/* 收集箱快速匯入 Keep / Google 文件 */}
               {activeBucket === 'inbox' && (
@@ -1971,7 +2005,18 @@ export function App() {
                     此分類尚無筆記
                   </div>
                 ) : (
-                  topLevelBucketFiles.map((file) => {
+                  topLevelBucketFiles
+                    .filter((file) => {
+                      const q = listSearchQuery.trim().toLowerCase();
+                      if (!q) return true;
+                      if (file.name.toLowerCase().includes(q)) return true;
+                      return bucketFiles.some(
+                        (c) =>
+                          metaMap[c.id]?.parentId === file.id &&
+                          c.name.toLowerCase().includes(q)
+                      );
+                    })
+                    .map((file) => {
                     const isActive = activeFile?.id === file.id;
                     const fMeta = metaMap[file.id];
                     const countdown =
@@ -1986,8 +2031,10 @@ export function App() {
                     return (
                       <div key={file.id}>
                         <div
-                          className={`flex items-stretch transition-colors ${
-                            isActive ? 'bg-amber-50/90' : 'hover:bg-stone-50'
+                          className={`flex items-stretch border-l-[3px] transition-colors duration-150 ${
+                            isActive
+                              ? 'border-l-amber-600 bg-amber-50/75'
+                              : 'border-l-transparent hover:bg-stone-50'
                           }`}
                         >
                           {children.length > 0 && (
