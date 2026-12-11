@@ -8,6 +8,8 @@ import {
   Circle,
   Clock,
   ExternalLink,
+  Eye,
+  EyeOff,
   Film,
   Image as ImageIcon,
   Link2,
@@ -105,6 +107,14 @@ export function TasksCalendarPanel({
   const [editTaskDue, setEditTaskDue] = useState('');
   const [movingTaskId, setMovingTaskId] = useState<string | null>(null);
   const [moveTargetListId, setMoveTargetListId] = useState('');
+  const [showCompletedTasks, setShowCompletedTasks] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('para_show_completed_tasks');
+      return saved === null ? true : saved === 'true';
+    } catch {
+      return true;
+    }
+  });
 
   const assets = useMemo(() => {
     if (!activeFile) {
@@ -616,6 +626,46 @@ export function TasksCalendarPanel({
           />
         </form>
 
+        {(() => {
+          const completedCount = tasks.filter(
+            (t) => t.status === 'completed'
+          ).length;
+          if (completedCount === 0) return null;
+          return (
+            <div className="flex items-center justify-between mb-2 px-1 text-[11px] text-stone-500">
+              <span>已完成 {completedCount} 項</span>
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !showCompletedTasks;
+                  setShowCompletedTasks(next);
+                  try {
+                    localStorage.setItem(
+                      'para_show_completed_tasks',
+                      String(next)
+                    );
+                  } catch {
+                    // ignore storage errors
+                  }
+                }}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-stone-100 hover:bg-stone-200/80 text-stone-700 font-medium cursor-pointer"
+              >
+                {showCompletedTasks ? (
+                  <>
+                    <EyeOff className="w-3 h-3" />
+                    隱藏已完成
+                  </>
+                ) : (
+                  <>
+                    <Eye className="w-3 h-3 text-amber-700" />
+                    顯示已完成
+                  </>
+                )}
+              </button>
+            </div>
+          );
+        })()}
+
         <div className="flex-1 overflow-y-auto space-y-1 pr-1">
           {isLoadingTasks ? (
             <p className="text-xs text-stone-400 py-4 text-center">
@@ -625,8 +675,16 @@ export function TasksCalendarPanel({
             <p className="text-xs text-stone-400 py-4 text-center">
               目前無待辦事項
             </p>
+          ) : !showCompletedTasks &&
+            tasks.every((t) => t.status === 'completed') ? (
+            <p className="text-xs text-stone-400 py-4 text-center">
+              尚無未完成事項（已隱藏 {tasks.length} 項已完成）
+            </p>
           ) : (
-            tasks.map((task) => {
+            (showCompletedTasks
+              ? tasks
+              : tasks.filter((t) => t.status !== 'completed')
+            ).map((task) => {
               const done = task.status === 'completed';
               const isEditing = editingTaskId === task.id;
               const isMoving = movingTaskId === task.id;
