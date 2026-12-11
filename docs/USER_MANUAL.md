@@ -80,3 +80,14 @@
 - 點擊左側導覽列底部 **「備份與手冊」** → **「備份與還原」**：
   - **匯出完整備份**：下載 `para-backup-YYYY-MM-DD.json`（含所有筆記、備忘小卡、里程碑與 Google Tasks）。
   - **從 JSON 還原**：選取備份檔寫回雲端（遇同名檔案會自動加時間戳記後綴，不會覆蓋現有筆記）。
+
+---
+
+## 八、專案結束匯出至 Obsidian（含圖片/附件打包與自動封存）
+
+1. 開啟任一專案主筆記，於上方屬性列找到 **「專案結束匯出」** 按鈕（紫色區塊）。
+2. **首次設定 Vault（Chrome / Edge 桌機版）**：點擊「指定 Vault」或直接按「專案結束匯出」，選取本機 Obsidian Vault 資料夾（例如 `/Users/deediao/Documents/obsidian`），授權會持久存於瀏覽器 IndexedDB，之後免重複選取。
+3. **打包內容與連動流程**：
+   - 自動下載專案與子事件內嵌的所有圖片與附件至 `PARA_Projects/<專案名稱>/assets/`。
+   - 將 HTML 筆記轉為 Obsidian `.md`（含 YAML Frontmatter、備忘小卡片 Callout、里程碑、Google Tasks 清單與 `![[assets/...]]` 本地圖片語法）。
+   - 確認寫入 Vault（或不支援的瀏覽器改為下載 `.zip`）成功後，系統自動將雲端專案標記為「已完成」並將主筆記與子事件一併移至 `40_Archives` 封存。

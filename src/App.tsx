@@ -48,6 +48,7 @@ import {
 import * as driveApi from './services/googleDrive';
 import * as tasksApi from './services/googleTasks';
 import { checkAndRunAutoCloudBackup } from './services/backup';
+import { exportProjectToObsidian } from './services/obsidianExport';
 import {
   parseMarkdownWithFrontmatter,
   serializeMarkdownWithFrontmatter,
@@ -768,6 +769,75 @@ export function App() {
         setActiveFile(updated);
       }
     } catch (err) {
+      handleApiError(err);
+    }
+  };
+
+  const handleFinishAndExportObsidian = async (
+    onProgress: (msg: string) => void
+  ) => {
+    if (!token || !folderMap || !activeFile) return;
+    try {
+      // 若有未存變更，先寫回雲端再打包
+      if (isDirty) {
+        onProgress('正在儲存最新筆記內容...');
+        await saveCurrentNote();
+      }
+      const result = await exportProjectToObsidian({
+        token,
+        projectFile: activeFile,
+        projectMeta: noteMeta,
+        projectBody: noteBody,
+        allFiles: files,
+        metaMap,
+        tasks: activeProjectTasks,
+        onProgress,
+      });
+
+      // 匯出成功後標記完成並將主專案與子事件一併移至 40_Archives
+      onProgress('匯出成功，正在標記完成並封存雲端專案...');
+      const finishedMeta: ParaNoteMeta = {
+        ...noteMeta,
+        status: 'done',
+        progress: 100,
+      };
+      setNoteMeta(finishedMeta);
+      await saveCurrentNote(finishedMeta);
+
+      const toArchive = [activeFile, ...result.exportedSubFiles].filter(
+        (f) => f.bucket !== 'archives'
+      );
+      for (const item of toArchive) {
+        await driveApi.moveDriveFile(
+          token,
+          item.id,
+          folderMap.folders[item.bucket],
+          folderMap.folders.archives
+        );
+      }
+      const archivedIds = new Set(toArchive.map((f) => f.id));
+      setFiles((prev) =>
+        prev.map((f) =>
+          archivedIds.has(f.id) ? { ...f, bucket: 'archives' as const } : f
+        )
+      );
+      setActiveFile((prev) =>
+        prev && archivedIds.has(prev.id)
+          ? { ...prev, bucket: 'archives' as const }
+          : prev
+      );
+
+      const doneMsg = `已匯出至 Obsidian（${result.targetLabel}｜${result.notesCount} 篇筆記、${result.assetsCount} 個圖片/附件）並完成封存`;
+      onProgress(doneMsg);
+      setStatusBanner(doneMsg);
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        onProgress('已取消選取 Obsidian Vault，專案未封存。');
+        return;
+      }
+      onProgress(
+        `匯出失敗（專案尚未封存）：${err instanceof Error ? err.message : '未知錯誤'}`
+      );
       handleApiError(err);
     }
   };
@@ -1924,6 +1994,7 @@ export function App() {
                   onOpenFile={(f) => void openFile(f)}
                   onCreateProjectFromArea={handleCreateProjectFromArea}
                   onTogglePublicShare={handleTogglePublicShare}
+                  onFinishAndExportObsidian={handleFinishAndExportObsidian}
                   onError={handleApiError}
                 />
               ) : (
@@ -1952,6 +2023,7 @@ export function App() {
                   onOpenFile={(f) => void openFile(f)}
                   onCreateProjectFromArea={handleCreateProjectFromArea}
                   onTogglePublicShare={handleTogglePublicShare}
+                  onFinishAndExportObsidian={handleFinishAndExportObsidian}
                 />
               )}
             </div>

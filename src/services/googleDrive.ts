@@ -359,6 +359,29 @@ export async function fetchDriveFileBlobUrl(
   return URL.createObjectURL(blob);
 }
 
+/** 下載 Google Drive 檔案二進位內容與原始檔名/MIME（用於打包匯出至 Obsidian） */
+export async function downloadDriveFileBlob(
+  token: string,
+  fileId: string
+): Promise<{ blob: Blob; mimeType: string; name?: string }> {
+  const [metaRes, mediaRes] = await Promise.all([
+    googleFetch(`${DRIVE_API}/files/${encodeURIComponent(fileId)}?fields=name,mimeType`, token),
+    googleFetch(`${DRIVE_API}/files/${encodeURIComponent(fileId)}?alt=media`, token),
+  ]);
+  if (!mediaRes.ok) {
+    throw new Error(`下載雲端附件失敗 (${mediaRes.status})`);
+  }
+  const blob = await mediaRes.blob();
+  let name: string | undefined;
+  let mimeType = blob.type || 'application/octet-stream';
+  if (metaRes.ok) {
+    const meta = (await metaRes.json()) as { name?: string; mimeType?: string };
+    name = meta.name;
+    if (meta.mimeType) mimeType = meta.mimeType;
+  }
+  return { blob, mimeType, name };
+}
+
 export async function updateMarkdownFile(
   token: string,
   fileId: string,

@@ -48,6 +48,9 @@ interface NoteEditorProps {
   onOpenFile: (file: ParaDriveFile) => void;
   onCreateProjectFromArea?: (areaName: string) => Promise<void>;
   onTogglePublicShare?: (isPublic: boolean) => Promise<void>;
+  onFinishAndExportObsidian?: (
+    onProgress: (msg: string) => void
+  ) => Promise<void>;
 }
 
 type ViewMode = 'edit' | 'split' | 'preview';
@@ -71,6 +74,7 @@ export function NoteEditor({
   onOpenFile,
   onCreateProjectFromArea,
   onTogglePublicShare,
+  onFinishAndExportObsidian,
 }: NoteEditorProps) {
   const [viewMode, setViewMode] = useState<ViewMode>(() =>
     window.innerWidth < 1024 ? 'preview' : 'split'
@@ -214,6 +218,7 @@ export function NoteEditor({
             onOpenFile={onOpenFile}
             onCreateProjectFromArea={onCreateProjectFromArea}
             onTogglePublicShare={onTogglePublicShare}
+            onFinishAndExportObsidian={onFinishAndExportObsidian}
           />
         </div>
 

@@ -106,6 +106,9 @@ interface HtmlInboxEditorProps {
   onOpenFile: (file: ParaDriveFile) => void;
   onCreateProjectFromArea?: (areaName: string) => Promise<void>;
   onTogglePublicShare?: (isPublic: boolean) => Promise<void>;
+  onFinishAndExportObsidian?: (
+    onProgress: (msg: string) => void
+  ) => Promise<void>;
   onError: (err: unknown) => void;
 }
 
@@ -150,6 +153,7 @@ export function HtmlInboxEditor({
   onOpenFile,
   onCreateProjectFromArea,
   onTogglePublicShare,
+  onFinishAndExportObsidian,
   onError,
 }: HtmlInboxEditorProps) {
   const imageInputRef = useRef<HTMLInputElement>(null);
@@ -667,6 +671,7 @@ export function HtmlInboxEditor({
               onOpenFile={onOpenFile}
               onCreateProjectFromArea={onCreateProjectFromArea}
               onTogglePublicShare={onTogglePublicShare}
+              onFinishAndExportObsidian={onFinishAndExportObsidian}
             />
           )}
         </div>

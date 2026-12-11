@@ -10,6 +10,7 @@ import {
   ExternalLink,
   Flag,
   FolderKanban,
+  FolderOutput,
   FolderTree,
   GitBranch,
   Globe,
@@ -37,6 +38,10 @@ import {
   stripFileExtension,
 } from '../utils/paraHelpers';
 import { ProjectMemoCards } from './ProjectMemoCards';
+import {
+  pickObsidianVaultDirectory,
+  supportsDirectoryPicker,
+} from '../services/obsidianExport';
 
 interface NoteMetaHeaderProps {
   file: ParaDriveFile;
@@ -56,6 +61,9 @@ interface NoteMetaHeaderProps {
   onOpenFile: (file: ParaDriveFile) => void;
   onCreateProjectFromArea?: (areaName: string) => Promise<void>;
   onTogglePublicShare?: (isPublic: boolean) => Promise<void>;
+  onFinishAndExportObsidian?: (
+    onProgress: (msg: string) => void
+  ) => Promise<void>;
 }
 
 export function NoteMetaHeader({
@@ -70,6 +78,7 @@ export function NoteMetaHeader({
   onOpenFile,
   onCreateProjectFromArea,
   onTogglePublicShare,
+  onFinishAndExportObsidian,
 }: NoteMetaHeaderProps) {
   const [tagInput, setTagInput] = useState('');
   const [editingTag, setEditingTag] = useState<string | null>(null);
@@ -85,6 +94,8 @@ export function NoteMetaHeader({
   const [triageParentId, setTriageParentId] = useState('');
   const [isTogglingShare, setIsTogglingShare] = useState(false);
   const [copiedShareLink, setCopiedShareLink] = useState(false);
+  const [isExportingObsidian, setIsExportingObsidian] = useState(false);
+  const [exportObsidianProgress, setExportObsidianProgress] = useState('');
 
   const shareUrl = `${window.location.origin}${window.location.pathname}?share=${encodeURIComponent(file.id)}`;
 
@@ -274,6 +285,69 @@ export function NoteMetaHeader({
               className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white border border-stone-200 hover:bg-stone-100 text-stone-500 cursor-pointer"
             >
               直接封存
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* 專案結束匯出至 Obsidian（含圖片/附件打包與自動封存） */}
+      {file.bucket === 'projects' && !meta.parentId && onFinishAndExportObsidian && (
+        <div className="px-3 py-2 rounded-lg border border-purple-200 bg-purple-50/70 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5 font-medium text-purple-950">
+              <FolderOutput className="w-3.5 h-3.5 text-purple-700 shrink-0" />
+              <span>結案匯出至 Obsidian（含筆記、備忘、任務、圖片與檔案）並自動封存</span>
+            </div>
+            {exportObsidianProgress && (
+              <p className="text-[11px] text-purple-700 mt-0.5 truncate">
+                {exportObsidianProgress}
+              </p>
+            )}
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {supportsDirectoryPicker() && (
+              <button
+                type="button"
+                disabled={isExportingObsidian}
+                onClick={async () => {
+                  try {
+                    const dir = await pickObsidianVaultDirectory();
+                    setExportObsidianProgress(`已綁定 Vault：${dir.name}`);
+                  } catch {
+                    // user cancelled
+                  }
+                }}
+                className="px-2 py-1 rounded border border-purple-200 bg-white hover:bg-purple-100 text-purple-900 text-[11px] cursor-pointer disabled:opacity-50"
+                title="選取或更換本機 Obsidian Vault 資料夾"
+              >
+                指定 Vault
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={isExportingObsidian}
+              onClick={async () => {
+                if (
+                  !window.confirm(
+                    '確定將此專案（含子事件、圖片與上傳檔案）打包匯出至 Obsidian，並將雲端專案一併標記完成與封存嗎？'
+                  )
+                ) {
+                  return;
+                }
+                setIsExportingObsidian(true);
+                setExportObsidianProgress('準備打包專案資料...');
+                try {
+                  await onFinishAndExportObsidian((msg) =>
+                    setExportObsidianProgress(msg)
+                  );
+                } finally {
+                  setIsExportingObsidian(false);
+                }
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-purple-700 hover:bg-purple-800 text-white font-medium cursor-pointer disabled:opacity-50"
+            >
+              <FolderOutput className="w-3.5 h-3.5" />
+              {isExportingObsidian ? '打包匯出中...' : '專案結束匯出'}
             </button>
           </div>
         </div>
@@ -834,6 +908,69 @@ export function NoteMetaHeader({
                 : meta.isPublicShared
                 ? '關閉分享'
                 : '開放唯讀分享'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* 專案結束匯出至 Obsidian（含圖片/附件打包與自動封存） */}
+      {file.bucket === 'projects' && !meta.parentId && onFinishAndExportObsidian && (
+        <div className="px-3 py-2 rounded-lg border border-purple-200 bg-purple-50/70 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5 font-medium text-purple-950">
+              <FolderOutput className="w-3.5 h-3.5 text-purple-700 shrink-0" />
+              <span>結案匯出至 Obsidian（含筆記、備忘、任務、圖片與檔案）並自動封存</span>
+            </div>
+            {exportObsidianProgress && (
+              <p className="text-[11px] text-purple-700 mt-0.5 truncate">
+                {exportObsidianProgress}
+              </p>
+            )}
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {supportsDirectoryPicker() && (
+              <button
+                type="button"
+                disabled={isExportingObsidian}
+                onClick={async () => {
+                  try {
+                    const dir = await pickObsidianVaultDirectory();
+                    setExportObsidianProgress(`已綁定 Vault：${dir.name}`);
+                  } catch {
+                    // user cancelled
+                  }
+                }}
+                className="px-2 py-1 rounded border border-purple-200 bg-white hover:bg-purple-100 text-purple-900 text-[11px] cursor-pointer disabled:opacity-50"
+                title="選取或更換本機 Obsidian Vault 資料夾"
+              >
+                指定 Vault
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={isExportingObsidian}
+              onClick={async () => {
+                if (
+                  !window.confirm(
+                    '確定將此專案（含子事件、圖片與上傳檔案）打包匯出至 Obsidian，並將雲端專案一併標記完成與封存嗎？'
+                  )
+                ) {
+                  return;
+                }
+                setIsExportingObsidian(true);
+                setExportObsidianProgress('準備打包專案資料...');
+                try {
+                  await onFinishAndExportObsidian((msg) =>
+                    setExportObsidianProgress(msg)
+                  );
+                } finally {
+                  setIsExportingObsidian(false);
+                }
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-purple-700 hover:bg-purple-800 text-white font-medium cursor-pointer disabled:opacity-50"
+            >
+              <FolderOutput className="w-3.5 h-3.5" />
+              {isExportingObsidian ? '打包匯出中...' : '專案結束匯出'}
             </button>
           </div>
         </div>
