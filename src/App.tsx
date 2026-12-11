@@ -900,7 +900,6 @@ export function App() {
 
     if (overrideHtml !== undefined) {
       noteBodyRef.current = overrideHtml;
-      setNoteBody(overrideHtml);
     }
 
     const currentIds = Array.isArray(noteMeta.linkedNoteIds)

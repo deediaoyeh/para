@@ -247,7 +247,17 @@ export function HtmlInboxEditor({
     content: html || '<p></p>',
     onUpdate: ({ editor: ed }) => {
       isInternalUpdateRef.current = true;
+      savedSelectionRef.current = {
+        from: ed.state.selection.from,
+        to: ed.state.selection.to,
+      };
       onChangeHtml(normalizeHtmlForStorage(ed.getHTML()));
+    },
+    onSelectionUpdate: ({ editor: ed }) => {
+      savedSelectionRef.current = {
+        from: ed.state.selection.from,
+        to: ed.state.selection.to,
+      };
     },
     editorProps: {
       attributes: {
@@ -317,6 +327,7 @@ export function HtmlInboxEditor({
   useEffect(() => {
     setIsEditingTitle(false);
     setTitleDraft(stripFileExtension(file.name));
+    savedSelectionRef.current = null;
   }, [file.id, file.name]);
 
   useEffect(() => {
@@ -397,35 +408,49 @@ export function HtmlInboxEditor({
       latestHtml = `${html}\n<p>${inlineSnippet}</p>`;
       onChangeHtml(latestHtml);
     } else if (editor) {
-      const savedSel = savedSelectionRef.current;
-      const chain = editor.chain().focus();
-      if (savedSel) {
-        const maxPos = editor.state.doc.content.size;
-        chain.setTextSelection({
-          from: Math.min(savedSel.from, maxPos),
-          to: Math.min(savedSel.to, maxPos),
-        });
+      if (isReadingMode) {
+        setIsReadingMode(false);
+        editor.setEditable(true);
       }
-      chain
-        .insertContent([
-          {
-            type: 'text',
-            text: `🔗 [${bucketLabel}] ${plainLabel}`,
-            marks: [
-              {
-                type: 'link',
-                attrs: {
-                  href: `#para-note-${targetFile.id}`,
-                  'data-para-note-id': targetFile.id,
-                  class: 'text-amber-700 underline cursor-pointer font-medium',
-                },
+      const savedSel = savedSelectionRef.current;
+      const maxPos = editor.state.doc.content.size;
+      const targetRange = savedSel
+        ? {
+            from: Math.max(0, Math.min(savedSel.from, maxPos)),
+            to: Math.max(0, Math.min(savedSel.to, maxPos)),
+          }
+        : null;
+
+      const linkNodes = [
+        {
+          type: 'text',
+          text: `🔗 [${bucketLabel}] ${plainLabel}`,
+          marks: [
+            {
+              type: 'link',
+              attrs: {
+                href: `#para-note-${targetFile.id}`,
+                'data-para-note-id': targetFile.id,
+                class: 'text-amber-700 underline cursor-pointer font-medium',
               },
-            ],
-          },
-          { type: 'text', text: ' ' },
-        ])
-        .run();
-      savedSelectionRef.current = null;
+            },
+          ],
+        },
+        { type: 'text', text: ' ' },
+      ];
+
+      let ok = false;
+      if (targetRange) {
+        ok = editor
+          .chain()
+          .focus()
+          .setTextSelection(targetRange)
+          .insertContent(linkNodes)
+          .run();
+      }
+      if (!ok) {
+        ok = editor.chain().focus('end').insertContent(linkNodes).run();
+      }
       latestHtml = normalizeHtmlForStorage(editor.getHTML());
     }
 
