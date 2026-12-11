@@ -214,7 +214,7 @@ export function PublicShareView({ fileId, apiKey }: PublicShareViewProps) {
   }
 
   return (
-    <div className="min-h-dvh bg-[#F8F7F4] text-stone-900 flex flex-col">
+    <div className="min-h-dvh bg-[#F8F7F4] text-stone-900 flex flex-col overflow-x-hidden">
       {/* Top Sticky Glass Header */}
       <header className="bg-white/85 backdrop-blur-md border-b border-stone-200/80 sticky top-0 z-20 print:hidden">
         <div className="max-w-4xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
@@ -264,11 +264,11 @@ export function PublicShareView({ fileId, apiKey }: PublicShareViewProps) {
         </div>
       </header>
 
-      <main className="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-10 space-y-6">
+      <main className="flex-1 max-w-4xl w-full mx-auto px-3.5 sm:px-6 py-4 sm:py-10 space-y-4 sm:space-y-6">
         {/* Hero Project Overview Card */}
         <section className="bg-white border border-stone-200/90 rounded-2xl overflow-hidden shadow-xs">
           <div className="h-1.5 bg-gradient-to-r from-amber-600 via-amber-500 to-stone-800" />
-          <div className="p-6 space-y-5">
+          <div className="p-4 sm:p-6 space-y-4 sm:space-y-5">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="space-y-2 min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2 text-[11px] font-medium text-stone-500">
@@ -496,7 +496,7 @@ export function PublicShareView({ fileId, apiKey }: PublicShareViewProps) {
             </div>
           )}
 
-          <div className="p-6 sm:p-10">
+          <div className="p-4 sm:p-10">
             {isHtml ? (
               <div
                 className="ProseMirror max-w-none leading-relaxed text-stone-800"

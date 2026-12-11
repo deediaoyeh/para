@@ -41,7 +41,9 @@ export function ImageLightboxModal({
   alt,
   onClose,
 }: ImageLightboxModalProps) {
-  const [actualSize, setActualSize] = useState(true);
+  const [actualSize, setActualSize] = useState(
+    () => (typeof window !== 'undefined' ? window.innerWidth >= 768 : true)
+  );
   const [naturalDim, setNaturalDim] = useState<{ w: number; h: number } | null>(
     null
   );
@@ -49,7 +51,9 @@ export function ImageLightboxModal({
 
   useEffect(() => {
     if (!src) return;
-    setActualSize(true);
+    setActualSize(
+      typeof window !== 'undefined' ? window.innerWidth >= 768 : true
+    );
     setNaturalDim(null);
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();

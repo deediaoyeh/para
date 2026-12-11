@@ -930,7 +930,7 @@ export function HtmlInboxEditor({
 
       {/* Full HTML Rich Editor Toolbar (hidden in Reading Mode for maximum mobile screen space) */}
       {!isReadingMode && (
-        <div className="px-3 sm:px-4 py-2 border-b border-stone-200 bg-stone-50/80 flex flex-wrap items-center gap-1">
+        <div className="px-3 sm:px-4 py-2 border-b border-stone-200 bg-stone-50/80 flex flex-nowrap overflow-x-auto sm:flex-wrap items-center gap-1 [&>*]:shrink-0">
         {!showSource && editor && (
           <>
             {/* Undo / Redo */}

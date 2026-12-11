@@ -2334,6 +2334,52 @@ export function App() {
         )}
       </div>
 
+      {/* 手機 / 平板單手底部快捷導覽列 (< lg) */}
+      <nav
+        aria-label="手機快捷導覽"
+        className="lg:hidden bg-white/95 backdrop-blur-md border-t border-stone-200 px-2 pt-1.5 pb-[max(0.45rem,env(safe-area-inset-bottom))] flex items-center justify-around shrink-0 z-20"
+      >
+        <button
+          type="button"
+          onClick={() => setMobileNavOpen(true)}
+          className="flex flex-col items-center justify-center gap-0.5 px-3 py-1 rounded-lg text-[10px] font-medium text-stone-600 hover:text-stone-900 cursor-pointer"
+        >
+          <Menu className="w-4 h-4" />
+          <span>分類</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setMainView('notes');
+            setMobilePane('list');
+          }}
+          className={`flex flex-col items-center justify-center gap-0.5 px-3 py-1 rounded-lg text-[10px] font-medium cursor-pointer ${
+            mainView === 'notes' && mobilePane === 'list'
+              ? 'text-amber-800 bg-amber-50'
+              : 'text-stone-600 hover:text-stone-900'
+          }`}
+        >
+          <FileText className="w-4 h-4" />
+          <span>清單</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setIsQuickOpen(true)}
+          className="flex flex-col items-center justify-center gap-0.5 px-3 py-1 rounded-lg text-[10px] font-medium text-amber-800 bg-amber-50/80 hover:bg-amber-100 cursor-pointer"
+        >
+          <Plus className="w-4 h-4" />
+          <span>快記/搜尋</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setMobileRightOpen(true)}
+          className="flex flex-col items-center justify-center gap-0.5 px-3 py-1 rounded-lg text-[10px] font-medium text-stone-600 hover:text-stone-900 cursor-pointer"
+        >
+          <ListTodo className="w-4 h-4" />
+          <span>任務附件</span>
+        </button>
+      </nav>
+
       <QuickCaptureModal
         isOpen={isQuickOpen}
         onClose={() => setIsQuickOpen(false)}
