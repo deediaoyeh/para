@@ -605,18 +605,50 @@ export async function readPublicDriveFile(
   apiKey: string,
   fallbackToken?: string | null
 ): Promise<{ name: string; mimeType: string; modifiedTime?: string; raw: string }> {
+  // 若本人瀏覽器已有有效 OAuth Token，優先使用授權端點，避免純 API Key 觸發 Google 匿名風控
+  if (fallbackToken) {
+    try {
+      const authHeaders = { Authorization: `Bearer ${fallbackToken}` };
+      const [mRes, cRes] = await Promise.all([
+        fetch(
+          `${DRIVE_API}/files/${encodeURIComponent(fileId)}?fields=name,mimeType,modifiedTime`,
+          { headers: authHeaders }
+        ),
+        fetch(`${DRIVE_API}/files/${encodeURIComponent(fileId)}?alt=media`, {
+          headers: authHeaders,
+        }),
+      ]);
+      if (mRes.ok && cRes.ok) {
+        const meta = (await mRes.json()) as {
+          name: string;
+          mimeType: string;
+          modifiedTime?: string;
+        };
+        const raw = await cRes.text();
+        return {
+          name: meta.name,
+          mimeType: meta.mimeType,
+          modifiedTime: meta.modifiedTime,
+          raw,
+        };
+      }
+    } catch {
+      // 失敗則繼續嘗試公開 API Key
+    }
+  }
+
   const keyParam = `key=${encodeURIComponent(apiKey)}`;
   const metaUrl = `${DRIVE_API}/files/${encodeURIComponent(fileId)}?fields=name,mimeType,modifiedTime&${keyParam}`;
   const mediaUrl = `${DRIVE_API}/files/${encodeURIComponent(fileId)}?alt=media&${keyParam}`;
 
-  const fetchWithRetry = async (url: string, headers?: Record<string, string>) => {
+  const fetchWithRetry = async (url: string) => {
     let lastErr: unknown;
     for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
-        return await fetch(url, headers ? { headers } : undefined);
+        return await fetch(url);
       } catch (err) {
         lastErr = err;
-        await new Promise((r) => setTimeout(r, 350));
+        await new Promise((r) => setTimeout(r, 400));
       }
     }
     throw lastErr;
@@ -630,20 +662,10 @@ export async function readPublicDriveFile(
       fetchWithRetry(mediaUrl),
     ]);
   } catch (err) {
-    if (fallbackToken) {
-      const authHeaders = { Authorization: `Bearer ${fallbackToken}` };
-      [metaRes, mediaRes] = await Promise.all([
-        fetch(`${DRIVE_API}/files/${encodeURIComponent(fileId)}?fields=name,mimeType,modifiedTime`, {
-          headers: authHeaders,
-        }),
-        fetch(`${DRIVE_API}/files/${encodeURIComponent(fileId)}?alt=media`, {
-          headers: authHeaders,
-        }),
-      ]);
-    } else {
-      const msg = err instanceof Error ? err.message : '網路連線失敗';
-      throw new Error(`讀取公開專案失敗：${msg}（請確認網路或暫時關閉廣告/追蹤阻擋器後重試）`);
-    }
+    const msg = err instanceof Error ? err.message : '網路連線失敗';
+    throw new Error(
+      `讀取公開專案失敗：${msg}（Google 暫時限制匿名存取或網路遭阻擋，請稍候重試）`
+    );
   }
 
   if (!metaRes.ok || !mediaRes.ok) {

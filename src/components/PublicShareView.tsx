@@ -17,10 +17,7 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import type { ParaNoteMeta } from '../types/para';
-import {
-  fetchPublicDriveImageBlobUrl,
-  readPublicDriveFile,
-} from '../services/googleDrive';
+import { readPublicDriveFile } from '../services/googleDrive';
 import { getStoredToken } from '../services/googleAuth';
 import {
   ImageLightboxModal,
@@ -41,19 +38,12 @@ interface PublicShareViewProps {
 }
 
 /** 將公開 HTML 內的 Google Drive 圖片與 YouTube 卡片轉換為外部免登入可直接顯示的格式 */
-function preparePublicHtml(
-  rawHtml: string,
-  resolvedMap?: Map<string, string>
-): string {
+function preparePublicHtml(rawHtml: string): string {
   const doc = new DOMParser().parseFromString(rawHtml, 'text/html');
   doc.querySelectorAll<HTMLImageElement>('img[data-drive-file-id]').forEach((img) => {
     const id = img.getAttribute('data-drive-file-id');
     if (id) {
-      const resolved = resolvedMap?.get(id);
-      img.setAttribute(
-        'src',
-        resolved || `https://lh3.googleusercontent.com/d/${id}=s0`
-      );
+      img.setAttribute('src', `https://lh3.googleusercontent.com/d/${id}=s0`);
       img.setAttribute('data-fallback-step', '0');
       img.setAttribute(
         'onerror',
@@ -94,13 +84,9 @@ export function PublicShareView({ fileId, apiKey }: PublicShareViewProps) {
     src: string;
     alt?: string;
   } | null>(null);
-  const [publicImgUrlMap, setPublicImgUrlMap] = useState<Record<string, string>>(
-    {}
-  );
 
   useEffect(() => {
     let cancelled = false;
-    const createdUrls: string[] = [];
     setLoading(true);
     setErrorMsg(null);
 
@@ -111,7 +97,7 @@ export function PublicShareView({ fileId, apiKey }: PublicShareViewProps) {
     }
 
     readPublicDriveFile(fileId, apiKey, getStoredToken())
-      .then(async (res) => {
+      .then((res) => {
         if (cancelled) return;
         const htmlFlag =
           res.name.toLowerCase().endsWith('.html') ||
@@ -124,45 +110,7 @@ export function PublicShareView({ fileId, apiKey }: PublicShareViewProps) {
         if (htmlFlag) {
           const parsed = parseHtmlWithMeta(res.raw);
           setMeta(parsed.meta);
-          const initialHtml = preparePublicHtml(parsed.html);
-          setContent(initialHtml);
-
-          // 透過 Drive API v3 + API Key 將公開圖片轉為穩定的本地 Blob URL，避免 Drive 轉址或縮圖失效破圖
-          const doc = new DOMParser().parseFromString(parsed.html, 'text/html');
-          const driveIds = Array.from(
-            new Set([
-              ...Array.from(
-                doc.querySelectorAll<HTMLElement>('img[data-drive-file-id]')
-              )
-                .map((el) => el.getAttribute('data-drive-file-id'))
-                .filter((id): id is string => Boolean(id)),
-              ...(parsed.meta.attachments ?? [])
-                .filter((a) => a.kind === 'image' && a.id)
-                .map((a) => a.id),
-            ])
-          );
-          if (driveIds.length > 0) {
-            const resolvedMap = new Map<string, string>();
-            await Promise.all(
-              driveIds.map(async (id) => {
-                try {
-                  const blobUrl = await fetchPublicDriveImageBlobUrl(id, apiKey);
-                  if (cancelled) {
-                    URL.revokeObjectURL(blobUrl);
-                    return;
-                  }
-                  createdUrls.push(blobUrl);
-                  resolvedMap.set(id, blobUrl);
-                } catch {
-                  // fallback 由 img onError 接手處理
-                }
-              })
-            );
-            if (!cancelled && resolvedMap.size > 0) {
-              setPublicImgUrlMap(Object.fromEntries(resolvedMap));
-              setContent(preparePublicHtml(parsed.html, resolvedMap));
-            }
-          }
+          setContent(preparePublicHtml(parsed.html));
         } else {
           const parsed = parseMarkdownWithFrontmatter(res.raw);
           setMeta(parsed.meta);
@@ -182,7 +130,6 @@ export function PublicShareView({ fileId, apiKey }: PublicShareViewProps) {
 
     return () => {
       cancelled = true;
-      createdUrls.forEach((u) => URL.revokeObjectURL(u));
     };
   }, [fileId, apiKey]);
 
@@ -417,11 +364,9 @@ export function PublicShareView({ fileId, apiKey }: PublicShareViewProps) {
                 </a>
               ))}
               {assets.images.map((img, i) => {
-                const resolvedImgUrl =
-                  (img.id && publicImgUrlMap[img.id]) ||
-                  (img.id
-                    ? `https://lh3.googleusercontent.com/d/${img.id}=s0`
-                    : img.url);
+                const resolvedImgUrl = img.id
+                  ? `https://lh3.googleusercontent.com/d/${img.id}=s0`
+                  : img.url;
                 return (
                   <div
                     key={`img-${i}`}
