@@ -191,12 +191,17 @@ export function App() {
       !unlockedItemIds.has(activeFile.id)
   );
   const activeFileRef = useRef<ParaDriveFile | null>(null);
+  const noteBodyRef = useRef(noteBody);
   const isDirtyRef = useRef(false);
   const isSavingRef = useRef(false);
 
   useEffect(() => {
     activeFileRef.current = activeFile;
   }, [activeFile]);
+
+  useEffect(() => {
+    noteBodyRef.current = noteBody;
+  }, [noteBody]);
 
   useEffect(() => {
     isDirtyRef.current = isDirty;
@@ -595,7 +600,7 @@ export function App() {
       }
       setIsSaving(true);
       try {
-        const bodyToSave = overrideBody ?? noteBody;
+        const bodyToSave = overrideBody ?? noteBodyRef.current;
         if (activeFile.isHtml) {
           const content = serializeHtmlWithMeta(
             overrideMeta ?? noteMeta,
@@ -886,11 +891,17 @@ export function App() {
 
   const handleToggleBidirectionalLink = async (
     targetFileId: string,
-    action: 'add' | 'remove'
+    action: 'add' | 'remove',
+    overrideHtml?: string
   ) => {
     if (!token || !activeFile || targetFileId === activeFile.id) return;
     const targetFile = files.find((f) => f.id === targetFileId);
     if (!targetFile) return;
+
+    if (overrideHtml !== undefined) {
+      noteBodyRef.current = overrideHtml;
+      setNoteBody(overrideHtml);
+    }
 
     const currentIds = Array.isArray(noteMeta.linkedNoteIds)
       ? noteMeta.linkedNoteIds
@@ -905,7 +916,7 @@ export function App() {
       linkedNoteIds: nextCurrentIds,
     };
     setNoteMeta(nextSelfMeta);
-    await saveCurrentNote(nextSelfMeta);
+    await saveCurrentNote(nextSelfMeta, overrideHtml);
 
     // 同步寫入對方筆記的 linkedNoteIds，實現真正雙向關聯
     const targetCurrentIds = Array.isArray(metaMap[targetFileId]?.linkedNoteIds)

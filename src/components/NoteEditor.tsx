@@ -55,7 +55,8 @@ interface NoteEditorProps {
   onMarkItemUnlocked?: () => void;
   onToggleBidirectionalLink?: (
     targetFileId: string,
-    action: 'add' | 'remove'
+    action: 'add' | 'remove',
+    overrideHtml?: string
   ) => Promise<void>;
 }
 

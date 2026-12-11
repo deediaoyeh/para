@@ -114,7 +114,8 @@ interface HtmlInboxEditorProps {
   onMarkItemUnlocked?: () => void;
   onToggleBidirectionalLink?: (
     targetFileId: string,
-    action: 'add' | 'remove'
+    action: 'add' | 'remove',
+    overrideHtml?: string
   ) => Promise<void>;
   onError: (err: unknown) => void;
 }
@@ -391,8 +392,10 @@ export function HtmlInboxEditor({
         : '收集箱';
     const inlineSnippet = `<a href="#para-note-${targetFile.id}" data-para-note-id="${targetFile.id}">🔗 [${bucketLabel}] ${label}</a>&nbsp;`;
 
+    let latestHtml: string | undefined;
     if (showSource) {
-      onChangeHtml(`${html}\n<p>${inlineSnippet}</p>`);
+      latestHtml = `${html}\n<p>${inlineSnippet}</p>`;
+      onChangeHtml(latestHtml);
     } else if (editor) {
       const savedSel = savedSelectionRef.current;
       const chain = editor.chain().focus();
@@ -423,13 +426,14 @@ export function HtmlInboxEditor({
         ])
         .run();
       savedSelectionRef.current = null;
+      latestHtml = normalizeHtmlForStorage(editor.getHTML());
     }
 
     setShowResourcePicker(false);
     setResourceQuery('');
 
     if (onToggleBidirectionalLink) {
-      await onToggleBidirectionalLink(targetFile.id, 'add');
+      await onToggleBidirectionalLink(targetFile.id, 'add', latestHtml);
     }
   };
 
