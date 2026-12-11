@@ -18,7 +18,6 @@ import {
   AlignRight,
   Archive,
   Bold,
-  BookOpen,
   BookOpenCheck,
   Check,
   CheckSquare,
@@ -190,17 +189,24 @@ export function HtmlInboxEditor({
   const speechRecRef = useRef<{ stop: () => void } | null>(null);
 
   const hasSpeechSupport = Boolean(getSpeechRecognitionCtor());
-  const resourceFiles = useMemo(
-    () =>
-      allFiles.filter(
+  const linkableNotes = useMemo(() => {
+    const q = resourceQuery.trim().toLowerCase();
+    const order: Record<ParaBucket, number> = {
+      projects: 0,
+      areas: 1,
+      resources: 2,
+      archives: 3,
+      inbox: 4,
+    };
+    return allFiles
+      .filter(
         (f) =>
-          f.bucket === 'resources' &&
           f.id !== file.id &&
-          (!resourceQuery.trim() ||
-            f.name.toLowerCase().includes(resourceQuery.trim().toLowerCase()))
-      ),
-    [allFiles, file.id, resourceQuery]
-  );
+          f.bucket !== 'inbox' &&
+          (!q || f.name.toLowerCase().includes(q))
+      )
+      .sort((a, b) => order[a.bucket] - order[b.bucket]);
+  }, [allFiles, file.id, resourceQuery]);
 
   const tokenRef = useRef(token);
   tokenRef.current = token;
@@ -361,16 +367,32 @@ export function HtmlInboxEditor({
     }
   };
 
-  const handleInsertResourceRef = (resFile: ParaDriveFile) => {
-    const label = escapeHtml(stripFileExtension(resFile.name));
-    const snippet = `<p><a href="#para-note-${resFile.id}" data-para-note-id="${resFile.id}" class="drive-attachment-card">📚 引用資源：${label}</a></p>`;
+  const handleInsertBidirectionalLink = async (targetFile: ParaDriveFile) => {
+    const label = escapeHtml(stripFileExtension(targetFile.name));
+    const bucketLabel =
+      targetFile.bucket === 'projects'
+        ? '專案'
+        : targetFile.bucket === 'areas'
+        ? '領域'
+        : targetFile.bucket === 'resources'
+        ? '資源'
+        : targetFile.bucket === 'archives'
+        ? '封存'
+        : '收集箱';
+    const inlineSnippet = `<a href="#para-note-${targetFile.id}" data-para-note-id="${targetFile.id}">🔗 [${bucketLabel}] ${label}</a>&nbsp;`;
+
     if (showSource) {
-      onChangeHtml(`${html}\n${snippet}`);
+      onChangeHtml(`${html}\n<p>${inlineSnippet}</p>`);
     } else if (editor) {
-      editor.chain().focus().insertContent(snippet).run();
+      editor.chain().focus().insertContent(inlineSnippet).run();
     }
+
     setShowResourcePicker(false);
     setResourceQuery('');
+
+    if (onToggleBidirectionalLink) {
+      await onToggleBidirectionalLink(targetFile.id, 'add');
+    }
   };
 
   const toggleDictation = () => {
@@ -1190,47 +1212,146 @@ export function HtmlInboxEditor({
           Drive 檔案/資料夾
         </button>
 
-        {/* Resource Reference Picker */}
+        {/* 雙向關聯 Picker（專案 / 領域 / 資源 / 封存，關聯後同步插入游標位置） */}
         <div className="relative">
-          <button
-            type="button"
-            onClick={() => setShowResourcePicker((prev) => !prev)}
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium bg-white border border-stone-200 hover:border-amber-500 text-stone-700 cursor-pointer"
-            title="搜尋並插入 3. 資源庫內的筆記連結"
-          >
-            <BookOpen className="w-3.5 h-3.5 text-amber-700" />
-            引用資源
-          </button>
-          {showResourcePicker && (
-            <div className="absolute left-0 top-full mt-1 z-20 w-64 bg-white border border-stone-200 rounded-xl shadow-lg p-2 space-y-1.5">
-              <input
-                type="text"
-                value={resourceQuery}
-                onChange={(e) => setResourceQuery(e.target.value)}
-                placeholder="搜尋資源庫筆記..."
-                autoFocus
-                className="w-full px-2.5 py-1 text-xs border border-stone-200 rounded-lg focus:outline-none focus:border-amber-600"
-              />
-              <div className="max-h-44 overflow-y-auto divide-y divide-stone-100">
-                {resourceFiles.length === 0 ? (
-                  <p className="text-[11px] text-stone-400 text-center py-3">
-                    無符合的資源筆記
-                  </p>
-                ) : (
-                  resourceFiles.map((rf) => (
-                    <button
-                      key={rf.id}
-                      type="button"
-                      onClick={() => handleInsertResourceRef(rf)}
-                      className="w-full text-left px-2 py-1.5 text-xs text-stone-700 hover:bg-amber-50 rounded cursor-pointer truncate"
-                    >
-                      📚 {stripFileExtension(rf.name)}
-                    </button>
-                  ))
+          {(() => {
+            const directIds = Array.isArray(meta.linkedNoteIds)
+              ? meta.linkedNoteIds
+              : [];
+            const backlinkIds = allFiles
+              .filter(
+                (f) =>
+                  f.id !== file.id &&
+                  Array.isArray(metaMap[f.id]?.linkedNoteIds) &&
+                  metaMap[f.id].linkedNoteIds!.includes(file.id)
+              )
+              .map((f) => f.id);
+            const allLinkedIds = Array.from(
+              new Set([...directIds, ...backlinkIds])
+            );
+            const linkedSet = new Set(allLinkedIds);
+            const linkedItems = allLinkedIds
+              .map((id) => allFiles.find((f) => f.id === id))
+              .filter((f): f is ParaDriveFile => Boolean(f));
+            const bucketBadge = (b: ParaBucket) =>
+              b === 'projects'
+                ? '專案'
+                : b === 'areas'
+                ? '領域'
+                : b === 'resources'
+                ? '資源'
+                : b === 'archives'
+                ? '封存'
+                : '收集箱';
+
+            return (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setShowResourcePicker((prev) => !prev)}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium bg-white border border-stone-200 hover:border-amber-500 text-stone-700 cursor-pointer"
+                  title="建立跨分類雙向關聯（專案 / 領域 / 資源 / 封存），並於游標處插入連結"
+                >
+                  <Link2 className="w-3.5 h-3.5 text-amber-700" />
+                  雙向關聯{linkedItems.length > 0 ? ` (${linkedItems.length})` : ''}
+                </button>
+                {showResourcePicker && (
+                  <div className="absolute left-0 top-full mt-1 z-30 w-72 bg-white border border-stone-200 rounded-xl shadow-lg p-2.5 space-y-2">
+                    {linkedItems.length > 0 && (
+                      <div className="space-y-1 pb-1.5 border-b border-stone-100">
+                        <div className="text-[10px] font-semibold text-stone-400">
+                          已雙向關聯（點擊開啟）
+                        </div>
+                        <div className="flex flex-wrap gap-1 max-h-24 overflow-y-auto">
+                          {linkedItems.map((item) => (
+                            <div
+                              key={item.id}
+                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-50/80 border border-amber-200 text-[11px] text-stone-700"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setShowResourcePicker(false);
+                                  onOpenFile(item);
+                                }}
+                                className="hover:text-amber-900 cursor-pointer truncate max-w-[160px]"
+                              >
+                                [{bucketBadge(item.bucket)}]{' '}
+                                {stripFileExtension(item.name)}
+                              </button>
+                              {onToggleBidirectionalLink && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void onToggleBidirectionalLink(
+                                      item.id,
+                                      'remove'
+                                    )
+                                  }
+                                  className="text-stone-400 hover:text-red-600 cursor-pointer"
+                                  title="解除雙向關聯"
+                                >
+                                  <X className="w-3 h-3" />
+                                </button>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    <input
+                      type="text"
+                      value={resourceQuery}
+                      onChange={(e) => setResourceQuery(e.target.value)}
+                      placeholder="搜尋專案 / 領域 / 資源 / 封存..."
+                      autoFocus
+                      className="w-full px-2.5 py-1 text-xs border border-stone-200 rounded-lg focus:outline-none focus:border-amber-600"
+                    />
+                    <div className="max-h-52 overflow-y-auto divide-y divide-stone-100">
+                      {linkableNotes.length === 0 ? (
+                        <p className="text-[11px] text-stone-400 text-center py-3">
+                          無符合的項目
+                        </p>
+                      ) : (
+                        linkableNotes.map((target) => {
+                          const already = linkedSet.has(target.id);
+                          return (
+                            <button
+                              key={target.id}
+                              type="button"
+                              onClick={() =>
+                                void handleInsertBidirectionalLink(target)
+                              }
+                              className="w-full text-left px-2 py-1.5 text-xs text-stone-700 hover:bg-amber-50 rounded cursor-pointer flex items-center justify-between gap-1.5"
+                            >
+                              <span className="truncate">
+                                <span
+                                  className={`text-[10px] font-semibold mr-1 px-1 rounded ${
+                                    target.bucket === 'archives'
+                                      ? 'bg-stone-100 text-stone-500'
+                                      : 'bg-amber-50 text-amber-800'
+                                  }`}
+                                >
+                                  {bucketBadge(target.bucket)}
+                                </span>
+                                {stripFileExtension(target.name)}
+                              </span>
+                              {already && (
+                                <span className="text-[10px] text-emerald-700 shrink-0">
+                                  已關聯
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
                 )}
-              </div>
-            </div>
-          )}
+              </>
+            );
+          })()}
         </div>
 
         {/* Voice Dictation */}

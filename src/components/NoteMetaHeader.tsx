@@ -120,8 +120,6 @@ export function NoteMetaHeader({
   const [lockConfirmPwd, setLockConfirmPwd] = useState('');
   const [lockError, setLockError] = useState('');
   const [isSavingLock, setIsSavingLock] = useState(false);
-  const [biLinkTargetId, setBiLinkTargetId] = useState('');
-  const [isUpdatingBiLink, setIsUpdatingBiLink] = useState(false);
 
   const shareUrl = `${window.location.origin}${window.location.pathname}?share=${encodeURIComponent(file.id)}`;
 
@@ -1249,7 +1247,7 @@ export function NoteMetaHeader({
         const linkedItems = allLinkedIds
           .map((id) => allFiles.find((f) => f.id === id))
           .filter((f): f is ParaDriveFile => Boolean(f));
-        const linkedSet = new Set(allLinkedIds);
+        if (linkedItems.length === 0) return null;
 
         const bucketBadge = (b: ParaBucket) =>
           b === 'projects'
@@ -1262,116 +1260,48 @@ export function NoteMetaHeader({
             ? '封存'
             : '收集箱';
 
-        const linkableGroups: { bucket: ParaBucket; label: string; items: ParaDriveFile[] }[] = (
-          [
-            { bucket: 'projects', label: '1. 專案' },
-            { bucket: 'areas', label: '2. 領域' },
-            { bucket: 'resources', label: '3. 資源' },
-            { bucket: 'archives', label: '4. 封存' },
-          ] as const
-        ).map((g) => ({
-          bucket: g.bucket,
-          label: g.label,
-          items: allFiles.filter(
-            (f) =>
-              f.bucket === g.bucket &&
-              f.id !== file.id &&
-              !linkedSet.has(f.id)
-          ),
-        }));
-
         return (
-          <div className="px-3 py-2 rounded-lg bg-stone-50 border border-stone-200 space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="inline-flex items-center gap-1.5 font-semibold text-stone-700">
-                <Link2 className="w-3.5 h-3.5 text-amber-700" />
-                雙向關聯（{linkedItems.length}）
-              </span>
-
-              {onToggleBidirectionalLink && (
-                <div className="flex items-center gap-1.5">
-                  <select
-                    value={biLinkTargetId}
-                    onChange={(e) => setBiLinkTargetId(e.target.value)}
-                    className="px-2 py-1 text-[11px] bg-white border border-stone-200 rounded max-w-[200px] focus:outline-none focus:border-amber-600"
+          <div className="px-3 py-1.5 rounded-lg bg-stone-50 border border-stone-200 flex flex-wrap items-center gap-1.5">
+            <span className="inline-flex items-center gap-1 text-xs font-semibold text-stone-700 mr-1">
+              <Link2 className="w-3.5 h-3.5 text-amber-700" />
+              雙向關聯（{linkedItems.length}）：
+            </span>
+            {linkedItems.map((item) => (
+              <div
+                key={item.id}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white border border-stone-200 hover:border-amber-500 text-xs text-stone-700"
+              >
+                <button
+                  type="button"
+                  onClick={() => onOpenFile(item)}
+                  className="inline-flex items-center gap-1 hover:text-amber-900 cursor-pointer"
+                  title={`點擊開啟「${stripFileExtension(item.name)}」`}
+                >
+                  <span
+                    className={`text-[10px] font-semibold px-1 rounded ${
+                      item.bucket === 'archives'
+                        ? 'bg-stone-100 text-stone-500'
+                        : 'bg-amber-50 text-amber-800'
+                    }`}
                   >
-                    <option value="">選擇關聯 專案 / 領域 / 資源 / 封存...</option>
-                    {linkableGroups.map(
-                      (g) =>
-                        g.items.length > 0 && (
-                          <optgroup key={g.bucket} label={g.label}>
-                            {g.items.map((cand) => (
-                              <option key={cand.id} value={cand.id}>
-                                [{bucketBadge(cand.bucket)}] {stripFileExtension(cand.name)}
-                              </option>
-                            ))}
-                          </optgroup>
-                        )
-                    )}
-                  </select>
+                    {bucketBadge(item.bucket)}
+                  </span>
+                  <span>{stripFileExtension(item.name)}</span>
+                </button>
+                {onToggleBidirectionalLink && (
                   <button
                     type="button"
-                    disabled={!biLinkTargetId || isUpdatingBiLink}
-                    onClick={async () => {
-                      if (!biLinkTargetId) return;
-                      setIsUpdatingBiLink(true);
-                      try {
-                        await onToggleBidirectionalLink(biLinkTargetId, 'add');
-                        setBiLinkTargetId('');
-                      } finally {
-                        setIsUpdatingBiLink(false);
-                      }
-                    }}
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded bg-stone-900 hover:bg-stone-800 disabled:bg-stone-300 text-white text-[11px] font-medium cursor-pointer"
+                    onClick={() =>
+                      void onToggleBidirectionalLink(item.id, 'remove')
+                    }
+                    className="text-stone-400 hover:text-red-600 ml-0.5 cursor-pointer"
+                    title="解除雙向連結"
                   >
-                    <Plus className="w-3 h-3" />
-                    {isUpdatingBiLink ? '連結中...' : '雙向連結'}
+                    <X className="w-3 h-3" />
                   </button>
-                </div>
-              )}
-            </div>
-
-            {linkedItems.length > 0 && (
-              <div className="flex flex-wrap gap-1.5">
-                {linkedItems.map((item) => (
-                  <div
-                    key={item.id}
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white border border-stone-200 hover:border-amber-500 text-xs text-stone-700"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => onOpenFile(item)}
-                      className="inline-flex items-center gap-1 hover:text-amber-900 cursor-pointer"
-                      title={`點擊開啟「${stripFileExtension(item.name)}」`}
-                    >
-                      <span
-                        className={`text-[10px] font-semibold px-1 rounded ${
-                          item.bucket === 'archives'
-                            ? 'bg-stone-100 text-stone-500'
-                            : 'bg-amber-50 text-amber-800'
-                        }`}
-                      >
-                        {bucketBadge(item.bucket)}
-                      </span>
-                      <span>{stripFileExtension(item.name)}</span>
-                    </button>
-                    {onToggleBidirectionalLink && (
-                      <button
-                        type="button"
-                        disabled={isUpdatingBiLink}
-                        onClick={() =>
-                          void onToggleBidirectionalLink(item.id, 'remove')
-                        }
-                        className="text-stone-400 hover:text-red-600 ml-0.5 cursor-pointer"
-                        title="解除雙向連結"
-                      >
-                        <X className="w-3 h-3" />
-                      </button>
-                    )}
-                  </div>
-                ))}
+                )}
               </div>
-            )}
+            ))}
           </div>
         );
       })()}
