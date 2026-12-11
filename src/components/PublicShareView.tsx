@@ -2,27 +2,33 @@ import { useEffect, useMemo, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import {
+  ArrowUp,
   Calendar,
+  Check,
   CheckCircle2,
   Circle,
+  Compass,
+  Copy,
   Download,
   ExternalLink,
   Eye,
   Film,
   Flag,
+  Globe,
   Image as ImageIcon,
+  Layers,
   Link2,
   Loader2,
   Paperclip,
+  Printer,
   ShieldAlert,
+  Sparkles,
+  Tag,
+  Target,
 } from 'lucide-react';
 import type { ParaNoteMeta } from '../types/para';
 import { readPublicDriveFile } from '../services/googleDrive';
 import { getStoredToken } from '../services/googleAuth';
-import {
-  ImageLightboxModal,
-  downloadImageFile,
-} from './ImageLightboxModal';
 import { parseHtmlWithMeta } from '../utils/htmlMeta';
 import { parseMarkdownWithFrontmatter } from '../utils/frontmatter';
 import { extractAllNoteAssets } from '../utils/htmlAttachments';
@@ -31,6 +37,11 @@ import {
   getDeadlineCountdown,
   stripFileExtension,
 } from '../utils/paraHelpers';
+import {
+  ImageLightboxModal,
+  downloadImageFile,
+} from './ImageLightboxModal';
+import { ProjectMemoCards } from './ProjectMemoCards';
 
 interface PublicShareViewProps {
   fileId: string;
@@ -49,10 +60,7 @@ function preparePublicHtml(rawHtml: string): string {
         'onerror',
         `const s=this.dataset.fallbackStep||'0';if(s==='0'){this.dataset.fallbackStep='1';this.src='https://drive.google.com/thumbnail?id=${id}&sz=w2000';}else if(s==='1'){this.dataset.fallbackStep='2';this.src='https://drive.google.com/uc?export=view&id=${id}';}`
       );
-      img.setAttribute(
-        'title',
-        '雙擊可放大至原尺寸並儲存圖片'
-      );
+      img.setAttribute('title', '雙擊可放大至原尺寸並儲存圖片');
       img.classList.add('cursor-zoom-in');
     }
   });
@@ -80,6 +88,7 @@ export function PublicShareView({ fileId, apiKey }: PublicShareViewProps) {
   const [isHtml, setIsHtml] = useState(true);
   const [meta, setMeta] = useState<ParaNoteMeta>({});
   const [content, setContent] = useState('');
+  const [copiedLink, setCopiedLink] = useState(false);
   const [lightboxImg, setLightboxImg] = useState<{
     src: string;
     alt?: string;
@@ -150,12 +159,31 @@ export function PublicShareView({ fileId, apiKey }: PublicShareViewProps) {
   const countdown = getDeadlineCountdown(meta.deadline);
   const progress = Math.max(0, Math.min(100, Number(meta.progress ?? 0)));
   const milestones = Array.isArray(meta.milestones) ? meta.milestones : [];
+  const doneMilestones = milestones.filter((m) => m.done).length;
+  const pinnedMemos = Array.isArray(meta.memos)
+    ? meta.memos.filter((m) => m.pinned)
+    : [];
+  const tags = Array.isArray(meta.tags) ? meta.tags : [];
+
+  const handleCopyCurrentUrl = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      setCopiedLink(true);
+      setTimeout(() => setCopiedLink(false), 2000);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
 
   if (loading) {
     return (
-      <div className="min-h-dvh flex items-center justify-center bg-stone-50 text-xs text-stone-500 gap-2">
-        <Loader2 className="w-4 h-4 animate-spin text-amber-700" />
-        正在載入公開唯讀專案...
+      <div className="min-h-dvh flex flex-col items-center justify-center bg-stone-50 text-stone-500 gap-3 p-4">
+        <div className="w-11 h-11 rounded-2xl bg-white border border-stone-200 shadow-xs flex items-center justify-center">
+          <Loader2 className="w-5 h-5 animate-spin text-amber-700" />
+        </div>
+        <div className="text-xs font-medium tracking-wide text-stone-600">
+          正在載入公開唯讀專案...
+        </div>
       </div>
     );
   }
@@ -163,144 +191,290 @@ export function PublicShareView({ fileId, apiKey }: PublicShareViewProps) {
   if (errorMsg) {
     return (
       <div className="min-h-dvh flex items-center justify-center bg-stone-100 p-4">
-        <div className="max-w-md w-full bg-white border border-stone-200 rounded-2xl p-6 text-center space-y-3 shadow-sm">
-          <ShieldAlert className="w-8 h-8 text-amber-600 mx-auto" />
-          <h1 className="text-base font-bold text-stone-900">
-            無法檢視此分享內容
-          </h1>
-          <p className="text-xs text-stone-500 leading-relaxed">{errorMsg}</p>
+        <div className="max-w-md w-full bg-white border border-stone-200 rounded-2xl p-6 text-center space-y-4 shadow-sm">
+          <div className="w-12 h-12 rounded-2xl bg-amber-50 border border-amber-200 text-amber-700 flex items-center justify-center mx-auto">
+            <ShieldAlert className="w-6 h-6" />
+          </div>
+          <div className="space-y-1.5">
+            <h1 className="text-base font-bold text-stone-900">
+              無法檢視此分享內容
+            </h1>
+            <p className="text-xs text-stone-600 leading-relaxed">{errorMsg}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="inline-flex items-center justify-center px-4 py-2 rounded-lg bg-stone-900 hover:bg-stone-800 text-white text-xs font-medium transition-colors duration-200 cursor-pointer"
+          >
+            重新整理頁面
+          </button>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-dvh bg-stone-50 text-stone-900">
-      {/* Top Banner */}
-      <header className="bg-white border-b border-stone-200 sticky top-0 z-20">
-        <div className="max-w-4xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 shrink-0">
-              <Eye className="w-3 h-3" />
+    <div className="min-h-dvh bg-[#F8F7F4] text-stone-900 flex flex-col">
+      {/* Top Sticky Glass Header */}
+      <header className="bg-white/85 backdrop-blur-md border-b border-stone-200/80 sticky top-0 z-20 print:hidden">
+        <div className="max-w-4xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-7 h-7 rounded-lg bg-stone-900 text-white flex items-center justify-center shrink-0">
+              <Layers className="w-3.5 h-3.5 text-amber-400" />
+            </div>
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-amber-50 border border-amber-200/80 text-amber-900 shrink-0">
+              <Eye className="w-3 h-3 text-amber-700" />
               公開唯讀檢視
             </span>
-            <span className="text-xs text-stone-400 truncate">
-              {modifiedTime
-                ? `最後更新：${new Date(modifiedTime).toLocaleDateString('zh-TW')}`
-                : ''}
-            </span>
+            {modifiedTime && (
+              <span className="hidden sm:inline text-xs text-stone-500 truncate">
+                更新於 {new Date(modifiedTime).toLocaleDateString('zh-TW')}
+              </span>
+            )}
           </div>
-          <span className="text-[11px] text-stone-400 shrink-0">
-            PARA 專案分享
-          </span>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => void handleCopyCurrentUrl()}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white border border-stone-200 hover:border-stone-300 hover:bg-stone-50 text-xs font-medium text-stone-700 transition-colors duration-200 cursor-pointer"
+            >
+              {copiedLink ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-emerald-600" />
+                  已複製
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3.5 h-3.5 text-stone-500" />
+                  <span className="hidden sm:inline">複製連結</span>
+                </>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-stone-900 hover:bg-stone-800 text-white text-xs font-medium transition-colors duration-200 cursor-pointer"
+              title="列印或另存 PDF"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">列印 / PDF</span>
+            </button>
+          </div>
         </div>
       </header>
 
-      <main className="max-w-4xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
-        {/* Project Header Card */}
-        <section className="bg-white border border-stone-200 rounded-2xl p-5 sm:p-6 space-y-4 shadow-2xs">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <h1 className="text-xl sm:text-2xl font-bold text-stone-900">
-              {title}
-            </h1>
-            {statusOpt && (
-              <span
-                className={`text-xs font-semibold px-2.5 py-1 rounded-full ${statusOpt.badgeClass}`}
-              >
-                {statusOpt.label}
-              </span>
-            )}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-stone-600">
-            {meta.startDate && (
-              <span className="inline-flex items-center gap-1">
-                <Calendar className="w-3.5 h-3.5 text-stone-400" />
-                起始：{meta.startDate}
-              </span>
-            )}
-            {meta.deadline && (
-              <span className="inline-flex items-center gap-1.5">
-                <Calendar className="w-3.5 h-3.5 text-amber-700" />
-                死線：{meta.deadline}
-                {countdown && (
-                  <span
-                    className={`text-[10px] px-1.5 py-0.5 rounded-full font-medium ${
-                      countdown.tone === 'overdue'
-                        ? 'bg-red-100 text-red-700'
-                        : countdown.tone === 'soon'
-                        ? 'bg-amber-100 text-amber-800'
-                        : 'bg-stone-100 text-stone-600'
-                    }`}
-                  >
-                    {countdown.label}
+      <main className="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-10 space-y-6">
+        {/* Hero Project Overview Card */}
+        <section className="bg-white border border-stone-200/90 rounded-2xl overflow-hidden shadow-xs">
+          <div className="h-1.5 bg-gradient-to-r from-amber-600 via-amber-500 to-stone-800" />
+          <div className="p-6 space-y-5">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="space-y-2 min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2 text-[11px] font-medium text-stone-500">
+                  <span className="uppercase tracking-wider text-amber-800 font-semibold">
+                    PARA Project Brief
                   </span>
-                )}
-              </span>
-            )}
-            {meta.deliverable && (
-              <span>
-                <strong>交付成果：</strong>
-                {meta.deliverable}
-              </span>
-            )}
-          </div>
-
-          {typeof meta.progress === 'number' && (
-            <div className="space-y-1">
-              <div className="flex justify-between text-xs text-stone-500">
-                <span>目前完成進度</span>
-                <span className="font-semibold text-stone-700">{progress}%</span>
+                  {modifiedTime && (
+                    <span className="sm:hidden">
+                      · 更新於 {new Date(modifiedTime).toLocaleDateString('zh-TW')}
+                    </span>
+                  )}
+                </div>
+                <h1 className="text-2xl sm:text-3xl font-bold text-stone-900 tracking-tight leading-snug">
+                  {title}
+                </h1>
               </div>
-              <div className="h-2 bg-stone-100 rounded-full overflow-hidden">
-                <div
-                  style={{ width: `${progress}%` }}
-                  className="h-full bg-amber-500 rounded-full"
-                />
-              </div>
+              {statusOpt && (
+                <span
+                  className={`text-xs font-semibold px-3 py-1 rounded-full shrink-0 ${statusOpt.badgeClass}`}
+                >
+                  {statusOpt.label}
+                </span>
+              )}
             </div>
-          )}
 
-          {milestones.length > 0 && (
-            <div className="pt-3 border-t border-stone-100 space-y-2">
-              <div className="text-xs font-semibold text-stone-700 flex items-center gap-1.5">
-                <Flag className="w-3.5 h-3.5 text-amber-700" />
-                專案里程碑（{milestones.filter((m) => m.done).length}/
-                {milestones.length}）
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                {milestones.map((m) => (
-                  <div
-                    key={m.id}
-                    className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-stone-50 border border-stone-200/80 text-xs"
+            {/* Tags */}
+            {tags.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {tags.map((tag) => (
+                  <span
+                    key={tag}
+                    className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-stone-100 text-stone-700 text-[11px] font-medium"
                   >
-                    <span className="flex items-center gap-1.5 min-w-0">
-                      {m.done ? (
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                      ) : (
-                        <Circle className="w-3.5 h-3.5 text-stone-400 shrink-0" />
-                      )}
-                      <span
-                        className={`truncate ${
-                          m.done ? 'line-through text-stone-400' : 'text-stone-800'
-                        }`}
-                      >
-                        {m.title}
-                      </span>
-                    </span>
-                    <span className="text-[11px] text-stone-400 shrink-0">
-                      {m.date}
-                    </span>
-                  </div>
+                    <Tag className="w-3 h-3 text-stone-400" />
+                    {tag}
+                  </span>
                 ))}
               </div>
-            </div>
-          )}
+            )}
+
+            {/* Structured Metadata Grid */}
+            {(meta.startDate ||
+              meta.deadline ||
+              meta.deliverable ||
+              meta.area ||
+              meta.sourceUrl) && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                {(meta.startDate || meta.deadline) && (
+                  <div className="p-3 rounded-xl bg-stone-50/80 border border-stone-200/70 flex items-start gap-2.5">
+                    <Calendar className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="text-[11px] font-medium text-stone-500">
+                        專案期程
+                      </div>
+                      <div className="text-xs font-semibold text-stone-800 flex flex-wrap items-center gap-1.5">
+                        <span>
+                          {meta.startDate || '未定'} → {meta.deadline || '未定'}
+                        </span>
+                        {countdown && (
+                          <span
+                            className={`text-[10px] px-2 py-0.5 rounded-full font-semibold ${
+                              countdown.tone === 'overdue'
+                                ? 'bg-red-100 text-red-700'
+                                : countdown.tone === 'soon'
+                                ? 'bg-amber-100 text-amber-800'
+                                : 'bg-stone-200/80 text-stone-700'
+                            }`}
+                          >
+                            {countdown.label}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {meta.deliverable && (
+                  <div className="p-3 rounded-xl bg-stone-50/80 border border-stone-200/70 flex items-start gap-2.5">
+                    <Target className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="text-[11px] font-medium text-stone-500">
+                        預期交付成果
+                      </div>
+                      <div className="text-xs font-semibold text-stone-800 break-words">
+                        {meta.deliverable}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {meta.area && (
+                  <div className="p-3 rounded-xl bg-stone-50/80 border border-stone-200/70 flex items-start gap-2.5">
+                    <Compass className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="text-[11px] font-medium text-stone-500">
+                        隸屬領域
+                      </div>
+                      <div className="text-xs font-semibold text-stone-800">
+                        {meta.area}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {meta.sourceUrl && (
+                  <div className="p-3 rounded-xl bg-stone-50/80 border border-stone-200/70 flex items-start gap-2.5">
+                    <Globe className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="text-[11px] font-medium text-stone-500">
+                        來源參考網址
+                      </div>
+                      <a
+                        href={meta.sourceUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-xs font-semibold text-amber-800 hover:underline truncate block"
+                      >
+                        {meta.sourceUrl}
+                      </a>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Progress Bar */}
+            {typeof meta.progress === 'number' && (
+              <div className="space-y-1.5 pt-1">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-medium text-stone-600">整體完成進度</span>
+                  <span className="font-bold text-stone-900">{progress}%</span>
+                </div>
+                <div className="h-2.5 bg-stone-100 rounded-full overflow-hidden">
+                  <div
+                    style={{ width: `${progress}%` }}
+                    className="h-full bg-gradient-to-r from-amber-600 to-amber-400 rounded-full transition-all duration-300"
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* Milestones */}
+            {milestones.length > 0 && (
+              <div className="pt-4 border-t border-stone-100 space-y-2.5">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-bold text-stone-800 flex items-center gap-1.5">
+                    <Flag className="w-3.5 h-3.5 text-amber-700" />
+                    專案關鍵里程碑
+                  </span>
+                  <span className="text-[11px] font-medium text-stone-500">
+                    已完成 {doneMilestones} / {milestones.length}
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {milestones.map((m) => (
+                    <div
+                      key={m.id}
+                      className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-xs ${
+                        m.done
+                          ? 'bg-emerald-50/50 border-emerald-200/80'
+                          : 'bg-stone-50/80 border-stone-200/80'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2 min-w-0">
+                        {m.done ? (
+                          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                        ) : (
+                          <Circle className="w-4 h-4 text-stone-400 shrink-0" />
+                        )}
+                        <span
+                          className={`truncate font-medium ${
+                            m.done ? 'line-through text-stone-400' : 'text-stone-800'
+                          }`}
+                        >
+                          {m.title}
+                        </span>
+                      </span>
+                      <span className="text-[11px] text-stone-500 shrink-0 font-mono">
+                        {m.date}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
         </section>
 
-        {/* Main Content */}
+        {/* Pinned Project Memo Cards */}
+        {pinnedMemos.length > 0 && (
+          <section className="space-y-2.5">
+            <div className="text-xs font-bold text-stone-700 flex items-center gap-1.5 px-1">
+              <Sparkles className="w-3.5 h-3.5 text-amber-700" />
+              重點備忘摘要
+            </div>
+            <ProjectMemoCards
+              memos={pinnedMemos}
+              onChangeMemos={() => undefined}
+              readOnlyPinnedOnly
+            />
+          </section>
+        )}
+
+        {/* Editorial Main Content */}
         <article
-          className="bg-white border border-stone-200 rounded-2xl p-5 sm:p-8 shadow-2xs"
+          className="bg-white border border-stone-200/90 rounded-2xl shadow-xs overflow-hidden"
           onDoubleClick={(e) => {
             const target = e.target as HTMLElement | null;
             const img = target?.closest('img');
@@ -313,36 +487,53 @@ export function PublicShareView({ fileId, apiKey }: PublicShareViewProps) {
             }
           }}
         >
-          {isHtml ? (
-            <div
-              className="ProseMirror"
-              dangerouslySetInnerHTML={{ __html: content }}
-            />
-          ) : (
-            <div className="markdown-preview text-sm sm:text-base text-stone-800">
-              <ReactMarkdown remarkPlugins={[remarkGfm]}>{content}</ReactMarkdown>
+          {assets.images.length > 0 && (
+            <div className="px-6 py-2 bg-stone-50/80 border-b border-stone-100 flex items-center justify-between text-[11px] text-stone-500 print:hidden">
+              <span className="inline-flex items-center gap-1.5">
+                <ImageIcon className="w-3.5 h-3.5 text-amber-700" />
+                提示：對內文圖片「點兩下」可開啟 1:1 原始尺寸並下載儲存
+              </span>
             </div>
           )}
+
+          <div className="p-6 sm:p-10">
+            {isHtml ? (
+              <div
+                className="ProseMirror max-w-none leading-relaxed text-stone-800"
+                dangerouslySetInnerHTML={{ __html: content }}
+              />
+            ) : (
+              <div className="markdown-preview text-sm sm:text-base text-stone-800 leading-relaxed">
+                <ReactMarkdown remarkPlugins={[remarkGfm]}>{content}</ReactMarkdown>
+              </div>
+            )}
+          </div>
         </article>
 
         {/* Public Attachments & Links */}
         {totalAssets > 0 && (
-          <section className="bg-white border border-stone-200 rounded-2xl p-5 space-y-3 shadow-2xs">
-            <h2 className="text-xs font-bold text-stone-700 flex items-center gap-1.5">
-              <Paperclip className="w-4 h-4 text-amber-700" />
-              相關附加檔案與連結（{totalAssets}）
-            </h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <section className="bg-white border border-stone-200/90 rounded-2xl p-6 space-y-4 shadow-xs">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-bold text-stone-800 flex items-center gap-2">
+                <Paperclip className="w-4 h-4 text-amber-700" />
+                附加檔案、圖片與參考資源
+              </h2>
+              <span className="text-xs font-medium text-stone-400">
+                共 {totalAssets} 項
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {assets.files.map((f, i) => (
                 <a
                   key={`f-${i}`}
                   href={f.url}
                   target="_blank"
                   rel="noreferrer"
-                  className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-stone-50 border border-stone-200 hover:border-amber-500 text-xs text-stone-800"
+                  className="flex items-center justify-between gap-2.5 p-3 rounded-xl bg-stone-50/80 border border-stone-200 hover:border-amber-500 hover:bg-amber-50/40 text-xs text-stone-800 transition-colors duration-200 cursor-pointer"
                 >
-                  <span className="flex items-center gap-1.5 truncate">
-                    <Paperclip className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                  <span className="flex items-center gap-2 truncate font-medium">
+                    <Paperclip className="w-4 h-4 text-amber-700 shrink-0" />
                     <span className="truncate">{f.label}</span>
                   </span>
                   <ExternalLink className="w-3.5 h-3.5 text-stone-400 shrink-0" />
@@ -354,10 +545,10 @@ export function PublicShareView({ fileId, apiKey }: PublicShareViewProps) {
                   href={v.url}
                   target="_blank"
                   rel="noreferrer"
-                  className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-stone-50 border border-stone-200 hover:border-amber-500 text-xs text-stone-800"
+                  className="flex items-center justify-between gap-2.5 p-3 rounded-xl bg-stone-50/80 border border-stone-200 hover:border-amber-500 hover:bg-amber-50/40 text-xs text-stone-800 transition-colors duration-200 cursor-pointer"
                 >
-                  <span className="flex items-center gap-1.5 truncate">
-                    <Film className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                  <span className="flex items-center gap-2 truncate font-medium">
+                    <Film className="w-4 h-4 text-amber-700 shrink-0" />
                     <span className="truncate">{v.label}</span>
                   </span>
                   <ExternalLink className="w-3.5 h-3.5 text-stone-400 shrink-0" />
@@ -370,17 +561,17 @@ export function PublicShareView({ fileId, apiKey }: PublicShareViewProps) {
                 return (
                   <div
                     key={`img-${i}`}
-                    className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-stone-50 border border-stone-200 hover:border-amber-500 text-xs text-stone-800"
+                    className="flex items-center justify-between gap-2.5 p-3 rounded-xl bg-stone-50/80 border border-stone-200 hover:border-amber-500 hover:bg-amber-50/40 text-xs text-stone-800 transition-colors duration-200"
                   >
                     <button
                       type="button"
                       onClick={() =>
                         setLightboxImg({ src: resolvedImgUrl, alt: img.label })
                       }
-                      className="flex items-center gap-1.5 truncate flex-1 text-left cursor-pointer hover:text-amber-900"
+                      className="flex items-center gap-2 truncate flex-1 text-left font-medium cursor-pointer hover:text-amber-900"
                       title="點擊檢視原尺寸圖片"
                     >
-                      <ImageIcon className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                      <ImageIcon className="w-4 h-4 text-amber-700 shrink-0" />
                       <span className="truncate">{img.label}</span>
                     </button>
                     <button
@@ -388,10 +579,11 @@ export function PublicShareView({ fileId, apiKey }: PublicShareViewProps) {
                       onClick={() =>
                         void downloadImageFile(resolvedImgUrl, img.label)
                       }
-                      className="p-1 text-stone-500 hover:text-amber-700 cursor-pointer shrink-0"
-                      title="儲存圖片"
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-white border border-stone-200 hover:border-amber-500 text-[11px] font-medium text-stone-700 hover:text-amber-900 cursor-pointer shrink-0 transition-colors duration-200"
+                      title="儲存原圖"
                     >
-                      <Download className="w-3.5 h-3.5" />
+                      <Download className="w-3 h-3" />
+                      儲存
                     </button>
                   </div>
                 );
@@ -404,10 +596,10 @@ export function PublicShareView({ fileId, apiKey }: PublicShareViewProps) {
                     href={lnk.url}
                     target="_blank"
                     rel="noreferrer"
-                    className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-stone-50 border border-stone-200 hover:border-amber-500 text-xs text-stone-800"
+                    className="flex items-center justify-between gap-2.5 p-3 rounded-xl bg-stone-50/80 border border-stone-200 hover:border-amber-500 hover:bg-amber-50/40 text-xs text-stone-800 transition-colors duration-200 cursor-pointer"
                   >
-                    <span className="flex items-center gap-1.5 truncate">
-                      <Link2 className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                    <span className="flex items-center gap-2 truncate font-medium">
+                      <Link2 className="w-4 h-4 text-amber-700 shrink-0" />
                       <span className="truncate">{lnk.label}</span>
                     </span>
                     <ExternalLink className="w-3.5 h-3.5 text-stone-400 shrink-0" />
@@ -417,6 +609,22 @@ export function PublicShareView({ fileId, apiKey }: PublicShareViewProps) {
           </section>
         )}
       </main>
+
+      {/* Clean Editorial Footer */}
+      <footer className="border-t border-stone-200/80 bg-white/70 mt-8 print:hidden">
+        <div className="max-w-4xl mx-auto px-4 sm:px-6 py-4 flex items-center justify-between text-[11px] text-stone-500">
+          <span>PARA 個人工作空間 · 唯讀分享視圖</span>
+          <button
+            type="button"
+            onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+            className="inline-flex items-center gap-1 text-stone-600 hover:text-stone-900 font-medium cursor-pointer"
+          >
+            <ArrowUp className="w-3 h-3" />
+            回到頂端
+          </button>
+        </div>
+      </footer>
+
       <ImageLightboxModal
         src={lightboxImg?.src ?? null}
         alt={lightboxImg?.alt}
