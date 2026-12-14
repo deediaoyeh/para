@@ -137,8 +137,26 @@ export function App() {
   const [isDocsImportOpen, setIsDocsImportOpen] = useState(false);
   const [isBackupHelpOpen, setIsBackupHelpOpen] = useState(false);
   const [showRightPanel, setShowRightPanel] = useState(
-    () => window.innerWidth >= 1024
+    () => window.innerWidth >= 1280
   );
+  const userRightPanelOverrideRef = useRef<boolean | null>(null);
+
+  useEffect(() => {
+    const handleResize = () => {
+      const w = window.innerWidth;
+      if (w < 1100) {
+        setShowRightPanel(false);
+        return;
+      }
+      if (userRightPanelOverrideRef.current !== null) {
+        setShowRightPanel(userRightPanelOverrideRef.current);
+        return;
+      }
+      setShowRightPanel(w >= 1280);
+    };
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [mobileRightOpen, setMobileRightOpen] = useState(false);
   const [mobilePane, setMobilePane] = useState<'list' | 'editor'>('list');
@@ -1514,7 +1532,7 @@ export function App() {
 
         {/* Left Navigation Sidebar */}
         <nav
-          className={`fixed inset-y-0 left-0 z-40 w-64 bg-[#F5F3EE] border-r border-[#E6E2DA] flex flex-col shrink-0 transition-transform duration-200 lg:static lg:w-60 lg:translate-x-0 ${
+          className={`fixed inset-y-0 left-0 z-40 w-64 bg-[#F5F3EE] border-r border-[#E6E2DA] flex flex-col shrink-0 transition-transform duration-200 lg:static lg:w-48 xl:w-56 2xl:w-60 lg:translate-x-0 ${
             mobileNavOpen ? 'translate-x-0 shadow-xl' : '-translate-x-full'
           }`}
         >
@@ -1771,7 +1789,11 @@ export function App() {
                 登出
               </button>
               <button
-                onClick={() => setShowRightPanel((prev) => !prev)}
+                onClick={() => {
+                  const next = !showRightPanel;
+                  userRightPanelOverrideRef.current = next;
+                  setShowRightPanel(next);
+                }}
                 className="p-1.5 text-stone-500 hover:text-stone-800 rounded cursor-pointer"
                 title="切換待辦任務與行事曆面板"
               >
@@ -1872,8 +1894,8 @@ export function App() {
             <section
               className={`border-r border-stone-200/90 bg-white flex-col shrink-0 ${
                 mobilePane === 'list'
-                  ? 'flex w-full lg:w-72'
-                  : 'hidden lg:flex lg:w-72'
+                  ? 'flex w-full lg:w-52 xl:w-64 2xl:w-72'
+                  : 'hidden lg:flex lg:w-52 xl:w-64 2xl:w-72'
               }`}
             >
               <div className="px-4 py-3 border-b border-stone-200/80 flex items-center justify-between gap-2 bg-stone-50/40">

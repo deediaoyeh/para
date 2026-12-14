@@ -158,9 +158,9 @@ export function NoteEditor({
   return (
     <div className="flex-1 flex flex-col h-full min-w-0 bg-white">
       {/* Top Toolbar */}
-      <div className="px-5 py-3 border-b border-stone-200 flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
+      <div className="px-4 sm:px-5 py-2.5 sm:py-3 border-b border-stone-200 flex flex-col gap-2 shrink-0">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="min-w-0 flex-1 flex items-center gap-2">
             {isEditingTitle ? (
               <div className="flex items-center gap-1.5 flex-1 min-w-0">
                 <input
@@ -216,26 +216,8 @@ export function NoteEditor({
               </>
             )}
           </div>
-          <NoteMetaHeader
-            file={file}
-            meta={meta}
-            allFiles={allFiles}
-            metaMap={metaMap}
-            onChangeMeta={onChangeMeta}
-            onMoveBucket={onMoveBucket}
-            onAttachToParent={onAttachToParent}
-            onCreateChildNote={onCreateChildNote}
-            onOpenFile={onOpenFile}
-            onCreateProjectFromArea={onCreateProjectFromArea}
-            onTogglePublicShare={onTogglePublicShare}
-            onFinishAndExportObsidian={onFinishAndExportObsidian}
-            onLockItem={onLockItem}
-            onMarkItemUnlocked={onMarkItemUnlocked}
-            onToggleBidirectionalLink={onToggleBidirectionalLink}
-          />
-        </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
           {/* Move Bucket */}
           <div className="flex items-center gap-1 border border-stone-200 rounded-lg px-2 py-1 bg-stone-50">
             <FolderInput className="w-3.5 h-3.5 text-stone-500" />
@@ -320,6 +302,27 @@ export function NoteEditor({
           >
             <Trash2 className="w-3.5 h-3.5" />
           </button>
+          </div>
+        </div>
+
+        <div className="max-h-[34vh] overflow-y-auto pr-0.5">
+          <NoteMetaHeader
+            file={file}
+            meta={meta}
+            allFiles={allFiles}
+            metaMap={metaMap}
+            onChangeMeta={onChangeMeta}
+            onMoveBucket={onMoveBucket}
+            onAttachToParent={onAttachToParent}
+            onCreateChildNote={onCreateChildNote}
+            onOpenFile={onOpenFile}
+            onCreateProjectFromArea={onCreateProjectFromArea}
+            onTogglePublicShare={onTogglePublicShare}
+            onFinishAndExportObsidian={onFinishAndExportObsidian}
+            onLockItem={onLockItem}
+            onMarkItemUnlocked={onMarkItemUnlocked}
+            onToggleBidirectionalLink={onToggleBidirectionalLink}
+          />
         </div>
       </div>
 

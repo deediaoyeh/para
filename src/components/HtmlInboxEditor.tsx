@@ -718,9 +718,9 @@ export function HtmlInboxEditor({
       />
 
       {/* Top Metadata & Action Bar */}
-      <div className="px-4 sm:px-5 py-2.5 sm:py-3 border-b border-stone-200 flex flex-wrap items-center justify-between gap-2.5">
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
+      <div className="px-4 sm:px-5 py-2.5 sm:py-3 border-b border-stone-200 flex flex-col gap-2 shrink-0">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="min-w-0 flex-1 flex items-center gap-2">
             {isEditingTitle ? (
               <div className="flex items-center gap-1.5 flex-1 min-w-0">
                 <input
@@ -782,38 +782,7 @@ export function HtmlInboxEditor({
             </span>
           </div>
 
-          {isReadingMode && !showMobileMeta && (
-            <div className="mt-2">
-              <ProjectMemoCards
-                memos={Array.isArray(meta.memos) ? meta.memos : []}
-                onChangeMemos={(nextMemos) => onChangeMeta({ memos: nextMemos })}
-                readOnlyPinnedOnly
-              />
-            </div>
-          )}
-
-          {(!isReadingMode || showMobileMeta) && (
-            <NoteMetaHeader
-              file={file}
-              meta={meta}
-              allFiles={allFiles}
-              metaMap={metaMap}
-              onChangeMeta={onChangeMeta}
-              onMoveBucket={onMoveBucket}
-              onAttachToParent={onAttachToParent}
-              onCreateChildNote={onCreateChildNote}
-              onOpenFile={onOpenFile}
-              onCreateProjectFromArea={onCreateProjectFromArea}
-              onTogglePublicShare={onTogglePublicShare}
-              onFinishAndExportObsidian={onFinishAndExportObsidian}
-              onLockItem={onLockItem}
-              onMarkItemUnlocked={onMarkItemUnlocked}
-              onToggleBidirectionalLink={onToggleBidirectionalLink}
-            />
-          )}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
           {isReadingMode && (
             <button
               type="button"
@@ -925,7 +894,40 @@ export function HtmlInboxEditor({
               <Trash2 className="w-3.5 h-3.5" />
             </button>
           )}
+          </div>
         </div>
+
+        {isReadingMode && !showMobileMeta && (
+          <div>
+            <ProjectMemoCards
+              memos={Array.isArray(meta.memos) ? meta.memos : []}
+              onChangeMemos={(nextMemos) => onChangeMeta({ memos: nextMemos })}
+              readOnlyPinnedOnly
+            />
+          </div>
+        )}
+
+        {(!isReadingMode || showMobileMeta) && (
+          <div className="max-h-[34vh] overflow-y-auto pr-0.5">
+            <NoteMetaHeader
+              file={file}
+              meta={meta}
+              allFiles={allFiles}
+              metaMap={metaMap}
+              onChangeMeta={onChangeMeta}
+              onMoveBucket={onMoveBucket}
+              onAttachToParent={onAttachToParent}
+              onCreateChildNote={onCreateChildNote}
+              onOpenFile={onOpenFile}
+              onCreateProjectFromArea={onCreateProjectFromArea}
+              onTogglePublicShare={onTogglePublicShare}
+              onFinishAndExportObsidian={onFinishAndExportObsidian}
+              onLockItem={onLockItem}
+              onMarkItemUnlocked={onMarkItemUnlocked}
+              onToggleBidirectionalLink={onToggleBidirectionalLink}
+            />
+          </div>
+        )}
       </div>
 
       {/* Full HTML Rich Editor Toolbar (hidden in Reading Mode for maximum mobile screen space) */}
