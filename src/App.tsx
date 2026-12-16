@@ -858,18 +858,29 @@ export function App() {
   const handleArchiveSpecificFile = async (targetFile: ParaDriveFile) => {
     if (!token || !folderMap || targetFile.bucket === 'archives') return;
     try {
-      await driveApi.moveDriveFile(
-        token,
-        targetFile.id,
-        folderMap.folders[targetFile.bucket],
-        folderMap.folders.archives
+      if (activeFile?.id === targetFile.id && isDirty) {
+        await saveCurrentNote();
+      }
+      const childFiles = files.filter(
+        (f) => f.bucket !== 'archives' && metaMap[f.id]?.parentId === targetFile.id
       );
-      const updated = { ...targetFile, bucket: 'archives' as const };
+      const toArchive = [targetFile, ...childFiles];
+      for (const item of toArchive) {
+        await driveApi.moveDriveFile(
+          token,
+          item.id,
+          folderMap.folders[item.bucket],
+          folderMap.folders.archives
+        );
+      }
+      const archivedIds = new Set(toArchive.map((f) => f.id));
       setFiles((prev) =>
-        prev.map((f) => (f.id === targetFile.id ? updated : f))
+        prev.map((f) =>
+          archivedIds.has(f.id) ? { ...f, bucket: 'archives' as const } : f
+        )
       );
-      if (activeFile?.id === targetFile.id) {
-        setActiveFile(updated);
+      if (activeFile && archivedIds.has(activeFile.id)) {
+        setActiveFile({ ...activeFile, bucket: 'archives' as const });
       }
     } catch (err) {
       handleApiError(err);
@@ -1025,15 +1036,43 @@ export function App() {
       return;
     }
     try {
+      // 移動前先將尚未儲存的內文與屬性完整寫回雲端，確保資料不遺失
+      if (isDirty) {
+        await saveCurrentNote();
+      }
+
+      const childFilesToArchive =
+        target === 'archives'
+          ? files.filter(
+              (f) =>
+                f.bucket !== 'archives' && metaMap[f.id]?.parentId === activeFile.id
+            )
+          : [];
+
       await driveApi.moveDriveFile(
         token,
         activeFile.id,
         folderMap.folders[activeFile.bucket],
         folderMap.folders[target]
       );
+
+      for (const child of childFilesToArchive) {
+        await driveApi.moveDriveFile(
+          token,
+          child.id,
+          folderMap.folders[child.bucket],
+          folderMap.folders.archives
+        );
+      }
+
+      const movedChildIds = new Set(childFilesToArchive.map((c) => c.id));
       const updated = { ...activeFile, bucket: target };
       setFiles((prev) =>
-        prev.map((f) => (f.id === activeFile.id ? updated : f))
+        prev.map((f) => {
+          if (f.id === activeFile.id) return updated;
+          if (movedChildIds.has(f.id)) return { ...f, bucket: 'archives' as const };
+          return f;
+        })
       );
       setActiveFile(updated);
       setActiveBucket(target);

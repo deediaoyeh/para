@@ -354,6 +354,7 @@ export function NoteMetaHeader({
             <option value="projects">1. 專案</option>
             <option value="areas">2. 領域</option>
             <option value="resources">3. 資源</option>
+            <option value="archives">4. 封存</option>
           </select>
           <select
             value={triageParentId}
@@ -442,7 +443,7 @@ export function NoteMetaHeader({
 
       {/* 核心屬性列（狀態、優先級、起訖日、交付成果、隸屬領域、來源網址） */}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-stone-500">
-        {file.bucket === 'projects' && (
+        {(file.bucket === 'projects' || file.bucket === 'archives') && (
           <>
             <label className="flex items-center gap-1">
               <span>狀態:</span>
@@ -515,7 +516,8 @@ export function NoteMetaHeader({
           </label>
         )}
 
-        {file.bucket === 'projects' && (
+        {(file.bucket === 'projects' ||
+          (file.bucket === 'archives' && Boolean(meta.deliverable))) && (
           <label className="flex items-center gap-1">
             <span>交付成果:</span>
             <input
@@ -624,7 +626,9 @@ export function NoteMetaHeader({
       </div>
 
       {/* 專案進度條、前置相依與里程碑管理 */}
-      {file.bucket === 'projects' && (
+      {(file.bucket === 'projects' ||
+        (file.bucket === 'archives' &&
+          ((meta.milestones?.length ?? 0) > 0 || (meta.progress ?? 0) > 0))) && (
         <div className="px-3 py-2 rounded-lg bg-stone-50 border border-stone-200 space-y-2 text-xs">
           <div className="flex flex-wrap items-center gap-3">
             <div className="flex items-center gap-2 flex-1 min-w-[200px]">
@@ -836,8 +840,9 @@ export function NoteMetaHeader({
         </div>
       )}
 
-      {/* 專案對外唯讀分享控制 */}
-      {file.bucket === 'projects' && onTogglePublicShare && (
+      {/* 專案對外唯讀分享控制（即使已封存或切換分類，只要曾開啟分享就保留控制列直到手動關閉） */}
+      {(file.bucket === 'projects' || meta.isPublicShared) &&
+        onTogglePublicShare && (
         <div
           className={`flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg border text-xs ${
             meta.isPublicShared
@@ -896,10 +901,11 @@ export function NoteMetaHeader({
         </div>
       )}
 
-      {/* 項目進入密碼保護（專案 / 領域 / 資源皆可設定） */}
+      {/* 項目進入密碼保護（專案 / 領域 / 資源及已上鎖的封存項目皆保留控制） */}
       {(file.bucket === 'projects' ||
         file.bucket === 'areas' ||
-        file.bucket === 'resources') && (
+        file.bucket === 'resources' ||
+        Boolean(meta.lockPasswordHash)) && (
         <div
           className={`px-3 py-2 rounded-lg border text-xs space-y-2 ${
             meta.lockPasswordHash
@@ -1150,7 +1156,8 @@ export function NoteMetaHeader({
       {/* 主項目專屬：底下子事件列表與新增子事件 */}
       {(file.bucket === 'projects' ||
         file.bucket === 'areas' ||
-        file.bucket === 'resources') &&
+        file.bucket === 'resources' ||
+        childFiles.length > 0) &&
         !meta.parentId && (
           <div className="px-3 py-2 rounded-lg bg-stone-50 border border-stone-200 space-y-1.5">
             <div className="flex items-center justify-between text-xs">
