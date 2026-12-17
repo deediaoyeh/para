@@ -8,6 +8,7 @@ import {
   Eye,
   ExternalLink,
   FolderInput,
+  History,
   Pencil,
   PenLine,
   Save,
@@ -58,6 +59,7 @@ interface NoteEditorProps {
     action: 'add' | 'remove',
     overrideHtml?: string
   ) => Promise<void>;
+  onOpenHistory?: () => void;
 }
 
 type ViewMode = 'edit' | 'split' | 'preview';
@@ -85,6 +87,7 @@ export function NoteEditor({
   onLockItem,
   onMarkItemUnlocked,
   onToggleBidirectionalLink,
+  onOpenHistory,
 }: NoteEditorProps) {
   const [viewMode, setViewMode] = useState<ViewMode>(() =>
     window.innerWidth < 1024 ? 'preview' : 'split'
@@ -281,6 +284,18 @@ export function NoteEditor({
               <Eye className="w-3.5 h-3.5" />
             </button>
           </div>
+
+          {onOpenHistory && (
+            <button
+              type="button"
+              onClick={onOpenHistory}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 border border-stone-200 rounded-lg text-xs font-medium bg-white text-stone-700 hover:bg-stone-50 cursor-pointer"
+              title="查看 Google Drive 歷史版本並一鍵還原"
+            >
+              <History className="w-3.5 h-3.5 text-amber-700" />
+              <span className="hidden sm:inline">歷史版本</span>
+            </button>
+          )}
 
           <button
             onClick={() => void onSave()}

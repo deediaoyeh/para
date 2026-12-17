@@ -32,6 +32,7 @@ import {
   Heading2,
   Heading3,
   Highlighter,
+  History,
   ImagePlus,
   IndentDecrease,
   IndentIncrease,
@@ -117,6 +118,7 @@ interface HtmlInboxEditorProps {
     action: 'add' | 'remove',
     overrideHtml?: string
   ) => Promise<void>;
+  onOpenHistory?: () => void;
   onError: (err: unknown) => void;
 }
 
@@ -165,6 +167,7 @@ export function HtmlInboxEditor({
   onLockItem,
   onMarkItemUnlocked,
   onToggleBidirectionalLink,
+  onOpenHistory,
   onError,
 }: HtmlInboxEditorProps) {
   const imageInputRef = useRef<HTMLInputElement>(null);
@@ -172,6 +175,7 @@ export function HtmlInboxEditor({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const blobUrlCacheRef = useRef<Map<string, string>>(new Map());
   const isInternalUpdateRef = useRef(false);
+  const prevFileIdRef = useRef<string>(file.id);
   const dragCounterRef = useRef(0);
 
   const [showSource, setShowSource] = useState(false);
@@ -316,10 +320,13 @@ export function HtmlInboxEditor({
   // 切換筆記或由原始碼切回視覺化編輯時同步內容
   useEffect(() => {
     if (!editor || showSource) return;
-    if (isInternalUpdateRef.current) {
+    const isFileChanged = prevFileIdRef.current !== file.id;
+    prevFileIdRef.current = file.id;
+    if (!isFileChanged && isInternalUpdateRef.current) {
       isInternalUpdateRef.current = false;
       return;
     }
+    isInternalUpdateRef.current = false;
     editor.commands.setContent(html || '<p></p>', { emitUpdate: false });
     setTimeout(() => void hydrateDriveImages(), 30);
   }, [editor, file.id, html, showSource, hydrateDriveImages]);
@@ -815,6 +822,18 @@ export function HtmlInboxEditor({
               </>
             )}
           </button>
+
+          {onOpenHistory && (
+            <button
+              type="button"
+              onClick={onOpenHistory}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 border border-stone-200 rounded-lg text-xs font-medium bg-white text-stone-700 hover:bg-stone-50 cursor-pointer"
+              title="查看 Google Drive 歷史版本並一鍵還原"
+            >
+              <History className="w-3.5 h-3.5 text-amber-700" />
+              <span className="hidden sm:inline">歷史版本</span>
+            </button>
+          )}
 
           {!isReadingMode && (
             <>

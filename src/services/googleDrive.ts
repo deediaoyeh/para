@@ -912,3 +912,81 @@ export async function listDriveFolderFilesRecursive(
   }
   return collected;
 }
+
+export interface DriveRevisionSummary {
+  id: string;
+  modifiedTime?: string;
+  size?: string;
+  lastModifyingUser?: { displayName?: string };
+}
+
+/** 列出 Google Drive 單一檔案的所有歷史修訂版本（由新到舊） */
+export async function listFileRevisions(
+  token: string,
+  fileId: string
+): Promise<DriveRevisionSummary[]> {
+  const res = await googleFetch(
+    `${DRIVE_API}/files/${encodeURIComponent(fileId)}/revisions?fields=revisions(id,modifiedTime,size,lastModifyingUser(displayName))&pageSize=100`,
+    token
+  );
+  if (!res.ok) {
+    throw new Error(`讀取檔案歷史版本失敗 (${res.status})`);
+  }
+  const data = (await res.json()) as { revisions?: DriveRevisionSummary[] };
+  return [...(data.revisions ?? [])].reverse();
+}
+
+/** 讀取指定歷史版本的原始檔案內容 */
+export async function readFileRevision(
+  token: string,
+  fileId: string,
+  revisionId: string
+): Promise<string> {
+  const res = await googleFetch(
+    `${DRIVE_API}/files/${encodeURIComponent(fileId)}/revisions/${encodeURIComponent(revisionId)}?alt=media`,
+    token
+  );
+  if (!res.ok) {
+    throw new Error(`讀取歷史版本內容失敗 (${res.status})`);
+  }
+  return await res.text();
+}
+
+/** 列出 Google Drive 垃圾桶中的筆記檔案（供誤刪救回） */
+export async function listTrashedParaFiles(
+  token: string
+): Promise<{ id: string; name: string; mimeType: string; modifiedTime?: string }[]> {
+  const q = encodeURIComponent(
+    "trashed = true and (mimeType = 'text/html' or mimeType = 'text/markdown' or mimeType = 'text/plain')"
+  );
+  const res = await googleFetch(
+    `${DRIVE_API}/files?q=${q}&fields=files(id,name,mimeType,modifiedTime)&orderBy=modifiedTime desc&pageSize=50&spaces=drive`,
+    token
+  );
+  if (!res.ok) {
+    throw new Error(`查詢雲端垃圾桶失敗 (${res.status})`);
+  }
+  const data = (await res.json()) as {
+    files?: { id: string; name: string; mimeType: string; modifiedTime?: string }[];
+  };
+  return data.files ?? [];
+}
+
+/** 將雲端垃圾桶中的檔案還原（取消刪除） */
+export async function untrashDriveFile(
+  token: string,
+  fileId: string
+): Promise<void> {
+  const res = await googleFetch(
+    `${DRIVE_API}/files/${encodeURIComponent(fileId)}`,
+    token,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ trashed: false }),
+    }
+  );
+  if (!res.ok) {
+    throw new Error(`還原垃圾桶檔案失敗 (${res.status})`);
+  }
+}

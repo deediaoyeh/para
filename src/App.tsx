@@ -63,6 +63,7 @@ import { SecurityGate } from './components/SecurityGate';
 import { PublicShareView } from './components/PublicShareView';
 import { ItemLockScreen } from './components/ItemLockScreen';
 import { BackupHelpModal } from './components/BackupHelpModal';
+import { RevisionHistoryModal } from './components/RevisionHistoryModal';
 import { NoteEditor } from './components/NoteEditor';
 import { HtmlInboxEditor } from './components/HtmlInboxEditor';
 import { QuickCaptureModal } from './components/QuickCaptureModal';
@@ -136,6 +137,7 @@ export function App() {
   const [isQuickOpen, setIsQuickOpen] = useState(false);
   const [isDocsImportOpen, setIsDocsImportOpen] = useState(false);
   const [isBackupHelpOpen, setIsBackupHelpOpen] = useState(false);
+  const [isHistoryModalOpen, setIsHistoryModalOpen] = useState(false);
   const [showRightPanel, setShowRightPanel] = useState(
     () => window.innerWidth >= 1280
   );
@@ -210,6 +212,8 @@ export function App() {
       !unlockedItemIds.has(activeFile.id)
   );
   const activeFileRef = useRef<ParaDriveFile | null>(null);
+  const openingFileIdRef = useRef<string | null>(null);
+  const loadedFileIdRef = useRef<string | null>(null);
   const folderMapRef = useRef<ParaFolderMap | null>(null);
   const metaScannedTimeRef = useRef<Record<string, string>>({});
   const publicAssetIdsRef = useRef<Set<string>>(new Set());
@@ -492,9 +496,20 @@ export function App() {
 
   const openFile = async (file: ParaDriveFile) => {
     if (!token) return;
+    // 若切換前有未儲存變更，先將上一篇筆記完整存檔，避免遺失或錯寫入新筆記
+    if (
+      isDirtyRef.current &&
+      activeFileRef.current &&
+      activeFileRef.current.id !== file.id &&
+      loadedFileIdRef.current === activeFileRef.current.id
+    ) {
+      await saveCurrentNote();
+    }
+
+    openingFileIdRef.current = file.id;
+    loadedFileIdRef.current = null;
     setMainView('notes');
     setActiveBucket(file.bucket);
-    setActiveFile(file);
     setSingleProjectTab('editor');
     setActiveProjectTasks([]);
     setIsDirty(false);
@@ -502,8 +517,10 @@ export function App() {
     setMobileNavOpen(false);
 
     if (!file.isMarkdown && !file.isHtml) {
+      setActiveFile(file);
       setNoteMeta({});
       setNoteBody('');
+      loadedFileIdRef.current = file.id;
       return;
     }
 
@@ -512,17 +529,23 @@ export function App() {
 
     try {
       const raw = savedDraft ?? (await driveApi.readMarkdownFile(token, file.id));
+      // 防止快速切換筆記時，較晚返回的舊請求覆蓋目前選取的筆記
+      if (openingFileIdRef.current !== file.id) return;
+
       if (file.isHtml) {
         const { meta, html } = parseHtmlWithMeta(raw);
+        setActiveFile(file);
         setNoteMeta(meta);
         setNoteBody(html);
         setMetaMap((prev) => ({ ...prev, [file.id]: meta }));
       } else {
         const { meta, body } = parseMarkdownWithFrontmatter(raw);
+        setActiveFile(file);
         setNoteMeta(meta);
         setNoteBody(body);
         setMetaMap((prev) => ({ ...prev, [file.id]: meta }));
       }
+      loadedFileIdRef.current = file.id;
       if (savedDraft) {
         setIsDirty(true);
         setStatusBanner('已還原尚未同步的本機草稿');
@@ -630,6 +653,14 @@ export function App() {
       if (!token || !activeFile || (!activeFile.isMarkdown && !activeFile.isHtml)) {
         return;
       }
+      // 嚴格防護：確認目前狀態已對應此 activeFile，避免切換筆記瞬間把舊內容覆寫至新檔案
+      if (
+        !overrideBody &&
+        !overrideMeta &&
+        loadedFileIdRef.current !== activeFile.id
+      ) {
+        return;
+      }
       setIsSaving(true);
       try {
         const bodyToSave = overrideBody ?? noteBodyRef.current;
@@ -735,7 +766,12 @@ export function App() {
 
   // Persist local draft when dirty
   useEffect(() => {
-    if (!activeFile || (!activeFile.isMarkdown && !activeFile.isHtml) || !isDirty) {
+    if (
+      !activeFile ||
+      (!activeFile.isMarkdown && !activeFile.isHtml) ||
+      !isDirty ||
+      loadedFileIdRef.current !== activeFile.id
+    ) {
       return;
     }
     const serialized = activeFile.isHtml
@@ -2310,6 +2346,7 @@ export function App() {
                     activeFile ? () => markItemUnlocked(activeFile.id) : undefined
                   }
                   onToggleBidirectionalLink={handleToggleBidirectionalLink}
+                  onOpenHistory={() => setIsHistoryModalOpen(true)}
                   onError={handleApiError}
                 />
               ) : (
@@ -2346,6 +2383,7 @@ export function App() {
                     activeFile ? () => markItemUnlocked(activeFile.id) : undefined
                   }
                   onToggleBidirectionalLink={handleToggleBidirectionalLink}
+                  onOpenHistory={() => setIsHistoryModalOpen(true)}
                 />
               )}
                 </>
@@ -2463,6 +2501,33 @@ export function App() {
         token={token}
         files={files}
         folderMap={folderMap}
+        onReloadFiles={async () => {
+          await loadWorkspace(token, { refreshTasks: true });
+        }}
+      />
+
+      <RevisionHistoryModal
+        isOpen={isHistoryModalOpen}
+        onClose={() => setIsHistoryModalOpen(false)}
+        token={token}
+        activeFile={activeFile}
+        onRestoreRawContent={async (rawContent) => {
+          if (!activeFile) return;
+          if (activeFile.isHtml) {
+            const { meta, html } = parseHtmlWithMeta(rawContent);
+            setNoteMeta(meta);
+            setNoteBody(html);
+            loadedFileIdRef.current = activeFile.id;
+            await saveCurrentNote(meta, html);
+          } else {
+            const { meta, body } = parseMarkdownWithFrontmatter(rawContent);
+            setNoteMeta(meta);
+            setNoteBody(body);
+            loadedFileIdRef.current = activeFile.id;
+            await saveCurrentNote(meta, body);
+          }
+          setStatusBanner('已從 Google Drive 歷史版本還原此筆記內容！');
+        }}
         onReloadFiles={async () => {
           await loadWorkspace(token, { refreshTasks: true });
         }}
