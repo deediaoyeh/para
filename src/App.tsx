@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Archive,
   ArrowLeft,
+  ArrowUpDown,
   BarChart3,
   BookOpen,
   ChevronDown,
@@ -132,6 +133,29 @@ export function App() {
   );
   const [selectedResourceTag, setSelectedResourceTag] = useState<string>('');
   const [listSearchQuery, setListSearchQuery] = useState<string>('');
+  const [listSortMode, setListSortMode] = useState<
+    | 'modified_desc'
+    | 'modified_asc'
+    | 'name_asc'
+    | 'name_desc'
+    | 'deadline_asc'
+    | 'priority_desc'
+    | 'area_asc'
+  >(() => {
+    const saved = localStorage.getItem('para_list_sort_mode');
+    if (
+      saved === 'modified_desc' ||
+      saved === 'modified_asc' ||
+      saved === 'name_asc' ||
+      saved === 'name_desc' ||
+      saved === 'deadline_asc' ||
+      saved === 'priority_desc' ||
+      saved === 'area_asc'
+    ) {
+      return saved;
+    }
+    return 'modified_desc';
+  });
   const [isSyncingDrive, setIsSyncingDrive] = useState(false);
 
   const [activeFile, setActiveFile] = useState<ParaDriveFile | null>(null);
@@ -1599,11 +1623,73 @@ export function App() {
       return (metaMap[f.id]?.tags ?? []).includes(selectedResourceTag);
     });
 
+  const sortParaFiles = useCallback(
+    (list: ParaDriveFile[]) => {
+      const priorityRank = (p?: string) =>
+        p === 'high' ? 3 : p === 'medium' ? 2 : p === 'low' ? 1 : 0;
+      const toTime = (iso?: string) => {
+        if (!iso) return 0;
+        const ms = new Date(iso).getTime();
+        return Number.isFinite(ms) ? ms : 0;
+      };
+      const cleanName = (f: ParaDriveFile) => stripFileExtension(f.name);
+
+      return [...list].sort((a, b) => {
+        const ma = metaMap[a.id];
+        const mb = metaMap[b.id];
+        switch (listSortMode) {
+          case 'modified_asc':
+            return toTime(a.modifiedTime) - toTime(b.modifiedTime);
+          case 'name_asc':
+            return cleanName(a).localeCompare(cleanName(b), 'zh-TW', {
+              numeric: true,
+              sensitivity: 'base',
+            });
+          case 'name_desc':
+            return cleanName(b).localeCompare(cleanName(a), 'zh-TW', {
+              numeric: true,
+              sensitivity: 'base',
+            });
+          case 'deadline_asc': {
+            const da = ma?.deadline ? new Date(ma.deadline).getTime() : Infinity;
+            const db = mb?.deadline ? new Date(mb.deadline).getTime() : Infinity;
+            if (da !== db) return da - db;
+            return toTime(b.modifiedTime) - toTime(a.modifiedTime);
+          }
+          case 'priority_desc': {
+            const diff = priorityRank(mb?.priority) - priorityRank(ma?.priority);
+            if (diff !== 0) return diff;
+            return toTime(b.modifiedTime) - toTime(a.modifiedTime);
+          }
+          case 'area_asc': {
+            const aa = (ma?.area || '').trim();
+            const ab = (mb?.area || '').trim();
+            if (aa !== ab) {
+              if (!aa) return 1;
+              if (!ab) return -1;
+              return aa.localeCompare(ab, 'zh-TW', { numeric: true });
+            }
+            return cleanName(a).localeCompare(cleanName(b), 'zh-TW', {
+              numeric: true,
+              sensitivity: 'base',
+            });
+          }
+          case 'modified_desc':
+          default:
+            return toTime(b.modifiedTime) - toTime(a.modifiedTime);
+        }
+      });
+    },
+    [listSortMode, metaMap]
+  );
+
   // 甘特圖與看板聚焦於頂層主專案（不含子事件）
-  const topLevelBucketFiles = bucketFiles.filter(
-    (f) =>
-      !metaMap[f.id]?.parentId ||
-      !bucketFiles.some((p) => p.id === metaMap[f.id]?.parentId)
+  const topLevelBucketFiles = sortParaFiles(
+    bucketFiles.filter(
+      (f) =>
+        !metaMap[f.id]?.parentId ||
+        !bucketFiles.some((p) => p.id === metaMap[f.id]?.parentId)
+    )
   );
   const inboxCount = files.filter((f) => f.bucket === 'inbox').length;
   const archivesCount = files.filter((f) => f.bucket === 'archives').length;
@@ -2102,9 +2188,9 @@ export function App() {
                 </button>
               </div>
 
-              {/* 目前分類即時篩選 */}
+              {/* 目前分類即時篩選與排序 */}
               {bucketFiles.length > 0 && (
-                <div className="px-3 py-2 border-b border-stone-100">
+                <div className="px-3 py-2 border-b border-stone-100 space-y-1.5">
                   <div className="relative">
                     <Search className="w-3.5 h-3.5 text-stone-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
                     <input
@@ -2124,6 +2210,27 @@ export function App() {
                       </button>
                     )}
                   </div>
+                  <label className="flex items-center gap-1.5 text-[11px] text-stone-500">
+                    <ArrowUpDown className="w-3 h-3 text-stone-400 shrink-0" />
+                    <select
+                      value={listSortMode}
+                      onChange={(e) => {
+                        const next = e.target.value as typeof listSortMode;
+                        setListSortMode(next);
+                        localStorage.setItem('para_list_sort_mode', next);
+                      }}
+                      className="flex-1 min-w-0 bg-stone-50 border border-stone-200/80 rounded-md px-2 py-0.5 text-[11px] text-stone-700 focus:outline-none focus:border-amber-500 cursor-pointer"
+                      title="選擇筆記清單排序方式"
+                    >
+                      <option value="modified_desc">排序：最近更新（新 → 舊）</option>
+                      <option value="modified_asc">排序：最早更新（舊 → 新）</option>
+                      <option value="name_asc">排序：名稱順序（A → Z / 數字）</option>
+                      <option value="name_desc">排序：名稱倒序（Z → A / 數字）</option>
+                      <option value="deadline_asc">排序：死線急迫（近 → 遠）</option>
+                      <option value="priority_desc">排序：優先級（高 → 低）</option>
+                      <option value="area_asc">排序：隸屬領域分組</option>
+                    </select>
+                  </label>
                 </div>
               )}
 
@@ -2230,8 +2337,10 @@ export function App() {
                       activeBucket === 'projects'
                         ? getDeadlineCountdown(fMeta?.deadline)
                         : null;
-                    const children = bucketFiles.filter(
-                      (c) => metaMap[c.id]?.parentId === file.id
+                    const children = sortParaFiles(
+                      bucketFiles.filter(
+                        (c) => metaMap[c.id]?.parentId === file.id
+                      )
                     );
                     const isCollapsed = collapsedParents.has(file.id);
 
