@@ -1623,65 +1623,62 @@ export function App() {
       return (metaMap[f.id]?.tags ?? []).includes(selectedResourceTag);
     });
 
-  const sortParaFiles = useCallback(
-    (list: ParaDriveFile[]) => {
-      const priorityRank = (p?: string) =>
-        p === 'high' ? 3 : p === 'medium' ? 2 : p === 'low' ? 1 : 0;
-      const toTime = (iso?: string) => {
-        if (!iso) return 0;
-        const ms = new Date(iso).getTime();
-        return Number.isFinite(ms) ? ms : 0;
-      };
-      const cleanName = (f: ParaDriveFile) => stripFileExtension(f.name);
+  const sortParaFiles = (list: ParaDriveFile[]) => {
+    const priorityRank = (p?: string) =>
+      p === 'high' ? 3 : p === 'medium' ? 2 : p === 'low' ? 1 : 0;
+    const toTime = (iso?: string) => {
+      if (!iso) return 0;
+      const ms = new Date(iso).getTime();
+      return Number.isFinite(ms) ? ms : 0;
+    };
+    const cleanName = (f: ParaDriveFile) => stripFileExtension(f.name);
 
-      return [...list].sort((a, b) => {
-        const ma = metaMap[a.id];
-        const mb = metaMap[b.id];
-        switch (listSortMode) {
-          case 'modified_asc':
-            return toTime(a.modifiedTime) - toTime(b.modifiedTime);
-          case 'name_asc':
-            return cleanName(a).localeCompare(cleanName(b), 'zh-TW', {
-              numeric: true,
-              sensitivity: 'base',
-            });
-          case 'name_desc':
-            return cleanName(b).localeCompare(cleanName(a), 'zh-TW', {
-              numeric: true,
-              sensitivity: 'base',
-            });
-          case 'deadline_asc': {
-            const da = ma?.deadline ? new Date(ma.deadline).getTime() : Infinity;
-            const db = mb?.deadline ? new Date(mb.deadline).getTime() : Infinity;
-            if (da !== db) return da - db;
-            return toTime(b.modifiedTime) - toTime(a.modifiedTime);
-          }
-          case 'priority_desc': {
-            const diff = priorityRank(mb?.priority) - priorityRank(ma?.priority);
-            if (diff !== 0) return diff;
-            return toTime(b.modifiedTime) - toTime(a.modifiedTime);
-          }
-          case 'area_asc': {
-            const aa = (ma?.area || '').trim();
-            const ab = (mb?.area || '').trim();
-            if (aa !== ab) {
-              if (!aa) return 1;
-              if (!ab) return -1;
-              return aa.localeCompare(ab, 'zh-TW', { numeric: true });
-            }
-            return cleanName(a).localeCompare(cleanName(b), 'zh-TW', {
-              numeric: true,
-              sensitivity: 'base',
-            });
-          }
-          case 'modified_desc':
-          default:
-            return toTime(b.modifiedTime) - toTime(a.modifiedTime);
+    return [...list].sort((a, b) => {
+      const ma = metaMap[a.id];
+      const mb = metaMap[b.id];
+      switch (listSortMode) {
+        case 'modified_asc':
+          return toTime(a.modifiedTime) - toTime(b.modifiedTime);
+        case 'name_asc':
+          return cleanName(a).localeCompare(cleanName(b), 'zh-TW', {
+            numeric: true,
+            sensitivity: 'base',
+          });
+        case 'name_desc':
+          return cleanName(b).localeCompare(cleanName(a), 'zh-TW', {
+            numeric: true,
+            sensitivity: 'base',
+          });
+        case 'deadline_asc': {
+          const da = ma?.deadline ? new Date(ma.deadline).getTime() : Infinity;
+          const db = mb?.deadline ? new Date(mb.deadline).getTime() : Infinity;
+          if (da !== db) return da - db;
+          return toTime(b.modifiedTime) - toTime(a.modifiedTime);
         }
-      });
-    },
-    [listSortMode, metaMap]
-  );
+        case 'priority_desc': {
+          const diff = priorityRank(mb?.priority) - priorityRank(ma?.priority);
+          if (diff !== 0) return diff;
+          return toTime(b.modifiedTime) - toTime(a.modifiedTime);
+        }
+        case 'area_asc': {
+          const aa = (ma?.area || '').trim();
+          const ab = (mb?.area || '').trim();
+          if (aa !== ab) {
+            if (!aa) return 1;
+            if (!ab) return -1;
+            return aa.localeCompare(ab, 'zh-TW', { numeric: true });
+          }
+          return cleanName(a).localeCompare(cleanName(b), 'zh-TW', {
+            numeric: true,
+            sensitivity: 'base',
+          });
+        }
+        case 'modified_desc':
+        default:
+          return toTime(b.modifiedTime) - toTime(a.modifiedTime);
+      }
+    });
+  };
 
   // 甘特圖與看板聚焦於頂層主專案（不含子事件）
   const topLevelBucketFiles = sortParaFiles(
