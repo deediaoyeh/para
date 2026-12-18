@@ -64,6 +64,12 @@ import { PublicShareView } from './components/PublicShareView';
 import { ItemLockScreen } from './components/ItemLockScreen';
 import { BackupHelpModal } from './components/BackupHelpModal';
 import { RevisionHistoryModal } from './components/RevisionHistoryModal';
+import {
+  type LocalDataStatus,
+  getLocalDataStatus,
+  writeLocalNoteFile,
+  writeLocalWorkspaceIndex,
+} from './services/localDataBridge';
 import { NoteEditor } from './components/NoteEditor';
 import { HtmlInboxEditor } from './components/HtmlInboxEditor';
 import { QuickCaptureModal } from './components/QuickCaptureModal';
@@ -168,6 +174,10 @@ export function App() {
     const saved = localStorage.getItem('para_auto_sync_enabled');
     return saved === null ? true : saved === 'true';
   });
+  const [localDataStatus, setLocalDataStatus] = useState<LocalDataStatus>({
+    portable: false,
+  });
+  const [lastLocalWriteAt, setLastLocalWriteAt] = useState<Date | null>(null);
   const [lastSyncedAt, setLastSyncedAt] = useState<Date | null>(null);
   const [syncTick, setSyncTick] = useState(0);
   const [unlockedItemIds, setUnlockedItemIds] = useState<Set<string>>(() => {
@@ -682,6 +692,16 @@ export function App() {
         setStatusBanner(null);
         setLastSyncedAt(new Date());
 
+        if (localDataStatus.portable) {
+          void writeLocalNoteFile({
+            file: activeFile,
+            rawContent: serializedContent,
+            meta: savedMeta,
+          }).then((r) => {
+            if (r.ok) setLastLocalWriteAt(new Date());
+          });
+        }
+
         // 若此筆記處於公開分享狀態，同步寫入 Drive description 並確保新圖片具備公開權限
         if (savedMeta.isPublicShared) {
           void driveApi.updateDriveFileDescription(
@@ -727,10 +747,51 @@ export function App() {
         await saveCurrentNote();
       }
       await loadWorkspace(token, { silent: false, refreshTasks: true });
+      if (localDataStatus.portable) {
+        const res = await writeLocalWorkspaceIndex({ files, metaMap });
+        if (res.ok) setLastLocalWriteAt(new Date());
+      }
     } finally {
       setIsSyncingDrive(false);
     }
-  }, [token, isSyncingDrive, saveCurrentNote, loadWorkspace]);
+  }, [token, isSyncingDrive, saveCurrentNote, loadWorkspace, localDataStatus.portable, files, metaMap]);
+
+  // 免安裝本機模式：偵測本地寫入服務並每 60 秒定期自動寫入 PARA_LocalData
+  useEffect(() => {
+    void getLocalDataStatus().then((st) => {
+      setLocalDataStatus(st);
+      if (st.lastWrittenAt) {
+        setLastLocalWriteAt(new Date(st.lastWrittenAt));
+      }
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!localDataStatus.portable || files.length === 0) return;
+    const flushLocal = async () => {
+      const idxRes = await writeLocalWorkspaceIndex({ files, metaMap });
+      if (idxRes.ok) {
+        setLastLocalWriteAt(new Date());
+      }
+      if (
+        activeFileRef.current &&
+        loadedFileIdRef.current === activeFileRef.current.id &&
+        (activeFileRef.current.isHtml || activeFileRef.current.isMarkdown)
+      ) {
+        const raw = activeFileRef.current.isHtml
+          ? serializeHtmlWithMeta(noteMeta, noteBodyRef.current)
+          : serializeMarkdownWithFrontmatter(noteMeta, noteBodyRef.current);
+        await writeLocalNoteFile({
+          file: activeFileRef.current,
+          rawContent: raw,
+          meta: noteMeta,
+        });
+      }
+    };
+    void flushLocal();
+    const timer = window.setInterval(() => void flushLocal(), 60_000);
+    return () => window.clearInterval(timer);
+  }, [localDataStatus.portable, files, metaMap, noteMeta]);
 
   // 自動儲存（停止輸入 0.8 秒後自動同步上 Google 雲端硬碟）
   useEffect(() => {
@@ -1670,6 +1731,23 @@ export function App() {
                   : '尚未同步'}
               </span>
             </div>
+            {localDataStatus.portable && (
+              <div
+                className="text-[10px] text-stone-500 flex items-center justify-between bg-stone-100/80 px-2 py-1 rounded"
+                title={`本機自動寫入資料夾：${localDataStatus.dataDir ?? 'PARA_LocalData'}`}
+              >
+                <span>本機定期自動寫入</span>
+                <span className="font-mono text-stone-400">
+                  {lastLocalWriteAt
+                    ? lastLocalWriteAt.toLocaleTimeString('zh-TW', {
+                        hour12: false,
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })
+                    : '待命中'}
+                </span>
+              </div>
+            )}
           </div>
 
           <div className="p-2.5">
