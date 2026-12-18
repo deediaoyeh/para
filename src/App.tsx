@@ -224,6 +224,8 @@ export function App() {
   const activeFileRef = useRef<ParaDriveFile | null>(null);
   const openingFileIdRef = useRef<string | null>(null);
   const loadedFileIdRef = useRef<string | null>(null);
+  const lastLocalEditAtRef = useRef<number>(0);
+  const lastSavedAtRef = useRef<number>(0);
   const folderMapRef = useRef<ParaFolderMap | null>(null);
   const metaScannedTimeRef = useRef<Record<string, string>>({});
   const publicAssetIdsRef = useRef<Set<string>>(new Set());
@@ -331,9 +333,17 @@ export function App() {
             });
         }
 
-        // 若目前正在檢視的筆記未處於未儲存編輯狀態，且雲端版本已更新（例如另一端剛修改），自動拉取最新內容
+        // 若目前正在檢視的筆記未處於編輯或剛存檔狀態，且雲端版本確實較新，才自動拉取最新內容
         const current = activeFileRef.current;
-        if (current && !isDirtyRef.current && !isSavingRef.current) {
+        const recentlyEdited = Date.now() - lastLocalEditAtRef.current < 6000;
+        const recentlySaved = Date.now() - lastSavedAtRef.current < 8000;
+        if (
+          current &&
+          !isDirtyRef.current &&
+          !isSavingRef.current &&
+          !recentlyEdited &&
+          !recentlySaved
+        ) {
           const latest = allFiles.find((f) => f.id === current.id);
           if (
             latest &&
@@ -342,6 +352,15 @@ export function App() {
             (latest.isHtml || latest.isMarkdown)
           ) {
             const raw = await driveApi.readMarkdownFile(accessToken, latest.id);
+            // 抓取完畢後再次確認使用者沒有在等待期間開始編輯或切換筆記
+            if (
+              isDirtyRef.current ||
+              isSavingRef.current ||
+              Date.now() - lastLocalEditAtRef.current < 6000 ||
+              activeFileRef.current?.id !== current.id
+            ) {
+              return;
+            }
             if (latest.isHtml) {
               const { meta, html } = parseHtmlWithMeta(raw);
               setNoteMeta(meta);
@@ -690,7 +709,20 @@ export function App() {
         }));
         setIsDirty(false);
         setStatusBanner(null);
-        setLastSyncedAt(new Date());
+        const now = new Date();
+        setLastSyncedAt(now);
+        lastSavedAtRef.current = now.getTime();
+        const savedModifiedIso = now.toISOString();
+        setActiveFile((prev) =>
+          prev && prev.id === activeFile.id
+            ? { ...prev, modifiedTime: savedModifiedIso }
+            : prev
+        );
+        setFiles((prev) =>
+          prev.map((f) =>
+            f.id === activeFile.id ? { ...f, modifiedTime: savedModifiedIso } : f
+          )
+        );
 
         if (localDataStatus.portable) {
           void writeLocalNoteFile({
@@ -2398,10 +2430,12 @@ export function App() {
                   isDirty={isDirty}
                   isSaving={isSaving}
                   onChangeHtml={(next) => {
+                    lastLocalEditAtRef.current = Date.now();
                     setNoteBody(next);
                     setIsDirty(true);
                   }}
                   onChangeMeta={(patch) => {
+                    lastLocalEditAtRef.current = Date.now();
                     setNoteMeta((prev) => ({ ...prev, ...patch }));
                     setIsDirty(true);
                   }}
@@ -2437,10 +2471,12 @@ export function App() {
                   isDirty={isDirty}
                   isSaving={isSaving}
                   onChangeBody={(next) => {
+                    lastLocalEditAtRef.current = Date.now();
                     setNoteBody(next);
                     setIsDirty(true);
                   }}
                   onChangeMeta={(patch) => {
+                    lastLocalEditAtRef.current = Date.now();
                     setNoteMeta((prev) => ({ ...prev, ...patch }));
                     setIsDirty(true);
                   }}

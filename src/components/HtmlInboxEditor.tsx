@@ -327,7 +327,11 @@ export function HtmlInboxEditor({
       return;
     }
     isInternalUpdateRef.current = false;
-    editor.commands.setContent(html || '<p></p>', { emitUpdate: false });
+    const nextHtml = html || '<p></p>';
+    if (!isFileChanged && normalizeHtmlForStorage(editor.getHTML()) === nextHtml) {
+      return;
+    }
+    editor.commands.setContent(nextHtml, { emitUpdate: false });
     setTimeout(() => void hydrateDriveImages(), 30);
   }, [editor, file.id, html, showSource, hydrateDriveImages]);
 
